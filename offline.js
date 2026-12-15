@@ -1,0 +1,342 @@
+/* CR offline workspace: static shell only in the service worker; private data encrypted locally. */
+(() => {
+  'use strict';
+  const notice = $('notice'), status = $('offlineStatus'), pendingList = $('pendingList');
+  const reconnectForm = $('reconnectForm'), syncButton = $('syncNow');
+  let vault = null, vaultKey = null, vaultSalt = null, vaultStorage = '', vaultRaw = null;
+  let activeEmail = '', accountId = '', entryBase = null, syncing = false, networkFault = false;
+  let shellReady = false, persistenceWarning = '';
+  const encoder = new TextEncoder(), decoder = new TextDecoder();
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const b64 = b => {const a=new Uint8Array(b);let s='';for(let i=0;i<a.length;i+=16384)s+=String.fromCharCode(...a.subarray(i,i+16384));return btoa(s);};
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const normalizedEmail = s => s.trim().toLowerCase();
+  const sessionKey = s => [s.subject,s.date,s.number].join('|');
+  const sameSelection = (a,b) => !!a && !!b && sessionKey(a) === sessionKey(b);
+  const networkAvailable = () => navigator.onLine !== false && !networkFault;
+  const isTransport = e => e?.transport === true;
+  const authExpired = e => e?.status === 401;
+  const validStatus = s => ['Present','Absent','Late'].includes(s);
+  function message(el, text) { el.textContent = text; }
+  function blankRows(roster) { return roster.map(r => ({id:r.id,status:'',topics:[]})); }
+  function sortIds(a) { return a.map(x=>x.id).sort().join('|'); }
+  function consistentRows(a,b) { return a.length===b.length && sortIds(a)===sortIds(b); }
+  function canonical(data, saveMode) {
+    return JSON.stringify(data.map(r => [r.id, ...(saveMode==='presentation'?[]:[r.status||'']), ...(saveMode==='attendance'?[]:[r.topics.slice().sort()])]).sort((a,b)=>a[0].localeCompare(b[0])));
+  }
+  const sameData = (a,b,m) => canonical(a,m)===canonical(b,m);
+  const selectedMode = (a,b) => a===b?a:'both';
+  function validSelection(s) { return s && s.subject && /^\d{4}-\d{2}-\d{2}$/.test(s.date) && Number.isInteger(s.number) && s.number>0; }
+  function validateDraft(d, roster) {
+    if(!validSelection(d.sel)||!['both','attendance','presentation'].includes(d.mode)||!consistentRows(d.rows,roster)) throw Error('The student list changed; review this draft.');
+    for(const r of d.rows) {
+      if(d.mode!=='presentation'&&!validStatus(r.status)) throw Error('Mark attendance for every student first.');
+      if(d.mode!=='attendance'&&(!Array.isArray(r.topics)||r.topics.some(t=>typeof t!=='string'||!t.trim()))) throw Error('Fill or remove empty presentation topics.');
+    }
+  }
+  async function emailStorage(email) {
+    const hash=await crypto.subtle.digest('SHA-256',encoder.encode(email));
+    return 'cr251623.offline.v1.'+Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+  }
+  async function derive(password,salt) {
+    const material=await crypto.subtle.importKey('raw',encoder.encode(password),'PBKDF2',false,['deriveKey']);
+    return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  }
+  function resetVault() { vault=null;vaultKey=null;vaultSalt=null;vaultStorage='';vaultRaw=null; }
+  async function unlock(email,password,create,profile) {
+    if(!crypto?.subtle) throw Error('Encrypted offline storage needs a secure browser.');
+    const storage=await emailStorage(email);
+    const raw=localStorage.getItem(storage);
+    if(raw!==null) {
+      try {
+        const envelope=JSON.parse(raw);
+        if(envelope.version!==1) throw Error('Unknown vault version');
+        const salt=unb64(envelope.salt), k=await derive(password,salt);
+        const plaintext=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(envelope.iv),additionalData:encoder.encode(storage)},k,unb64(envelope.cipher));
+        const v=JSON.parse(decoder.decode(plaintext));
+        if(v.version!==1||!v.account||!Array.isArray(v.roster)||!Array.isArray(v.subjects)||!Array.isArray(v.pending)||!Array.isArray(v.known)) throw Error('Invalid offline vault');
+        if(profile&&v.account!==profile.account) throw Error('Account mismatch');
+        vault=v;vaultKey=k;vaultSalt=salt;vaultStorage=storage;vaultRaw=raw;
+        return;
+      } catch {
+        throw Error('Cannot unlock existing offline records with this password. They have not been erased.');
+      }
+    }
+    if(!create) throw Error('Offline access is not prepared on this device. Sign in once while online.');
+    const salt=crypto.getRandomValues(new Uint8Array(16));
+    const k=await derive(password,salt);
+    vaultKey=k;vaultSalt=salt;vaultStorage=storage;vaultRaw=null;
+    await persist({version:1,account:profile.account,roster:profile.roster,subjects:profile.subjects,pending:[],known:[]});
+  }
+  async function persist(next) {
+    if(!vaultStorage||!vaultKey) throw Error('Encrypted offline storage is unavailable.');
+    const storage=vaultStorage,key=vaultKey,salt=vaultSalt,previous=vaultRaw;
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encoder.encode(storage)},key,encoder.encode(JSON.stringify(next)));
+    const raw=JSON.stringify({version:1,salt:b64(salt),iv:b64(iv),cipher:b64(bytes)});
+    const write=()=>{
+      if(localStorage.getItem(storage)!==previous) throw Error('Offline data was changed in another tab. Close extra tabs and sign in again.');
+      localStorage.setItem(storage,raw);
+      if(localStorage.getItem(storage)!==raw) throw Error('Offline storage was not confirmed.');
+    };
+    if(navigator.locks?.request) await navigator.locks.request(storage,write); else write();
+    vault=next;vaultRaw=raw;
+  }
+  function knownFor(sel) { return vault?.known.find(x=>sameSelection(x.sel,sel))?.base; }
+  function pendingFor(sel) { return vault?.pending.find(x=>sameSelection(x.sel,sel)); }
+  function remember(next,sel,base) {
+    next.known=next.known.filter(x=>!sameSelection(x.sel,sel));
+    next.known.push({sel:clone(sel),base:clone(base)});
+    if(next.known.length>30) next.known=next.known.slice(-30);
+  }
+  function rosterWith(data) {
+    const lookup=new Map(data.map(r=>[r.id,r]));
+    return reportRoster.map(s=>({id:s.id,name:s.name,status:lookup.get(s.id)?.status||'',topics:clone(lookup.get(s.id)?.topics||[])}));
+  }
+  function modeUi(m) {
+    mode=m;
+    [...$('modes').children].forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));
+  }
+  function updateUi() {
+    const online=navigator.onLine!==false&&!networkFault;
+    const count=vault?.pending.length||0;
+    status.textContent=online&&token?'● Online':online&&!token?'● Reconnect to sync':'● Offline';
+    status.dataset.state=online&&token?'online':'offline';
+    $('offlineReady').textContent=vault?(shellReady?'Offline ready on this device':'Preparing offline app…'):(persistenceWarning||'Offline storage unavailable');
+    $('pendingCount').textContent=count+' pending';
+    syncButton.disabled=syncing||busy||!token||navigator.onLine===false||count===0;
+    reconnectForm.hidden=!!token||navigator.onLine===false||!activeEmail;
+    $('pendingSection').hidden=count===0;
+    pendingList.replaceChildren();
+    for(const draft of vault?.pending||[]) {
+      const row=document.createElement('div');row.className='pending-row';
+      const text=document.createElement('div'), label=document.createElement('strong'), meta=document.createElement('small');
+      label.textContent=(reportSubjects.find(s=>s.id===draft.sel.subject)?.name||'Saved subject')+' · '+draft.sel.date+' / Class '+draft.sel.number;
+      meta.textContent=draft.error||'Waiting for verified sync';text.append(label,meta);
+      const open=document.createElement('button');open.textContent='Open';open.disabled=busy||syncing;
+      open.onclick=async()=>{if(dirty()&&!confirm('Discard current unsaved edits?'))return;showTab('Entry');$('subject').value=draft.sel.subject;$('date').value=draft.sel.date;$('sessionNumber').value=draft.sel.number;loaded=null;baseline='';await loadSession();};
+      const discard=document.createElement('button');discard.textContent='Discard local';discard.disabled=busy||syncing;
+      discard.onclick=async()=>{
+        if(dirty()&&!confirm('Discard current unsaved edits as well?'))return;
+        if(!confirm('Remove this encrypted local draft? The server record will not be changed. This cannot be undone.'))return;
+        lock(true);
+        try{const next=clone(vault);next.pending=next.pending.filter(x=>!sameSelection(x.sel,draft.sel));await persist(next);
+          if(sameSelection(loaded,draft.sel)){loaded=null;baseline='';entryBase=null;$('roster').hidden=true;$('report').hidden=true;message($('saveStatus'),'Local draft discarded.');}
+        }catch(e){message(notice,e.message);}finally{lock(false);updateUi();}
+      };
+      row.append(text,open,discard);pendingList.append(row);
+    }
+    $('loadAnalytics').disabled=!token||!online||syncing;
+    if(!token||!online) $('analyticsStatus').textContent='Saved reports require internet and online sign-in.';
+  }
+  // Existing authenticated endpoint, with explicit transport failures and timeout.
+  request=async function(path,opts={}) {
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+    try {
+      let response;
+      try{response=await fetch(base+path,{...opts,cache:'no-store',signal:controller.signal,headers:{apikey:key,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...opts.headers}});}
+      catch{networkFault=true;const e=Error('Internet connection unavailable.');e.transport=true;throw e;}
+      networkFault=false;
+      const raw=await response.text();let data=null;
+      try{data=raw?JSON.parse(raw):null;}catch{throw Error('Invalid server response.');}
+      if(!response.ok){const e=Error(data?.msg||data?.message||('Server error '+response.status));e.status=response.status;throw e;}
+      return data;
+    }finally{clearTimeout(timer);}
+  };
+  async function signIn(email,password) {
+    const auth=await request('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});
+    if(!auth?.access_token||!auth?.user?.id) throw Error('Online sign-in was not confirmed.');
+    token=auth.access_token;
+    try {
+      const [students,subjects]=await Promise.all([request('/rest/v1/students?select=id,name&order=name'),request('/rest/v1/subjects?select=id,name,teacher&order=name')]);
+      if(!Array.isArray(students)||!students.length||!Array.isArray(subjects)||!subjects.length) throw Error('This account has no workspace access.');
+      return {account:auth.user.id,roster:students,subjects};
+    }catch(e){token='';throw e;}
+  }
+  function enter(profile) {
+    accountId=profile.account;
+    $('subject').replaceChildren(new Option('Choose subject',''));
+    profile.subjects.forEach(s=>$('subject').add(new Option(s.name+' — '+(s.teacher||''),s.id)));
+    initAnalytics(profile.roster,profile.subjects);
+    rows=rosterWith([]);
+    $('progress').max=rows.length;$('studentCount').textContent=rows.length;
+    $('login').hidden=true;$('workspace').hidden=false;$('entry').hidden=false;
+    $('roster').hidden=true;loaded=null;baseline='';entryBase=null;
+    $('todayCount').textContent='—';showTab('Home');render(0);
+    message(notice, token?'Private workspace · choose a subject and date.':'Offline workspace unlocked. New records stay encrypted on this device until online sign-in.');
+    if(token) refreshToday();
+    updateUi();
+  }
+  $('loginForm').onsubmit=async e=>{
+    e.preventDefault();
+    const button=e.target.querySelector('button'),email=normalizedEmail($('email').value),password=$('password').value;
+    button.disabled=true;message(notice,'Signing in…');resetVault();persistenceWarning='';token='';
+    try {
+      let profile=null;
+      if(navigator.onLine!==false) {
+        try{profile=await signIn(email,password);}catch(err){if(!isTransport(err))throw err;token='';}
+      }
+      activeEmail=email;
+      if(profile) {
+        try{
+          await unlock(email,password,true,profile);
+          const next=clone(vault);next.roster=profile.roster;next.subjects=profile.subjects;
+          await persist(next);
+        }catch(err){persistenceWarning=err.message;resetVault();}
+        enter(profile);
+        if(vault?.pending.length) setTimeout(syncAll,0);
+      }else{
+        await unlock(email,password,false,null);
+        enter({account:vault.account,roster:vault.roster,subjects:vault.subjects});
+      }
+    }catch(err){token='';activeEmail='';resetVault();message(notice,err.message);}
+    finally{$('password').value='';button.disabled=false;}
+  };
+  reconnectForm.onsubmit=async e=>{
+    e.preventDefault();if(busy||syncing)return;
+    const password=$('reconnectPassword').value;lock(true);
+    try{
+      const p=await signIn(activeEmail,password);
+      if(p.account!==accountId){token='';throw Error('This is not the offline workspace owner.');}
+      if(vault){
+        const next=clone(vault);next.roster=p.roster;next.subjects=p.subjects;
+        await persist(next);
+      }
+      if(!consistentRows(reportRoster,p.roster)){
+        if(dirty()) { token='';throw Error('Roster changed. Save current draft locally and sign in again.'); }
+        enter(p);
+      }
+      message(notice,'Online sign-in confirmed.');
+    }catch(err){token='';message(notice,err.message);}
+    finally{$('reconnectPassword').value='';lock(false);updateUi();}
+    if(token) syncAll();
+  };
+  async function remote(sel,roster) {
+    const sessions=await request('/rest/v1/sessions?select=id&subject_id=eq.'+encodeURIComponent(sel.subject)+'&class_date=eq.'+encodeURIComponent(sel.date)+'&session_number=eq.'+sel.number);
+    if(!Array.isArray(sessions)||sessions.length>1)throw Error('Unexpected duplicate session. Review on the server.');
+    const id=sessions[0]?.id||null, data=blankRows(roster);
+    if(id) {
+      const [attendance,presentations]=await Promise.all([request('/rest/v1/attendance?select=student_id,status&session_id=eq.'+id),request('/rest/v1/presentations?select=student_id,topic&session_id=eq.'+id+'&order=id')]);
+      if(!Array.isArray(attendance)||!Array.isArray(presentations))throw Error('Incomplete session response.');
+      const map=new Map(data.map(r=>[r.id,r])), seen=new Set();
+      for(const a of attendance){if(!map.has(a.student_id)||seen.has(a.student_id)||!validStatus(a.status))throw Error('Stored attendance is inconsistent.');seen.add(a.student_id);map.get(a.student_id).status=a.status;}
+      for(const p of presentations){if(!map.has(p.student_id)||typeof p.topic!=='string')throw Error('Stored presentation is inconsistent.');map.get(p.student_id).topics.push(p.topic);}
+    }
+    return {known:true,id,rows:data};
+  }
+  loadSession=async function() {
+    if(busy||syncing)return;
+    if(dirty()&&!confirm('Discard unsaved changes?')){restore();return;}
+    const sel=selection();
+    $('report').hidden=true;$('roster').hidden=true;loaded=null;baseline='';entryBase=null;message($('saveStatus'),'');
+    if(!validSelection(sel))return;
+    lock(true);
+    try{
+      const draft=pendingFor(sel);
+      let baseState, display;
+      if(draft) {
+        if(!consistentRows(draft.rows,reportRoster))throw Error('Student list changed. Keep this draft for review.');
+        baseState=clone(draft.base);display=clone(draft.rows);modeUi(draft.mode);
+        message($('saveStatus'),draft.error||'Encrypted local draft · pending sync.');
+      }else{
+        if(token&&navigator.onLine!==false) {
+          try{
+            baseState=await remote(sel,reportRoster);
+            if(vault){try{const next=clone(vault);remember(next,sel,baseState);await persist(next);}catch(err){message(notice,'Could not cache this session: '+err.message);}}
+          }catch(err){if(authExpired(err))token='';else if(!isTransport(err))throw err;}
+        }
+        if(!baseState) {
+          if(!vault)throw Error('Offline storage unavailable. Reconnect before creating records.');
+          baseState=knownFor(sel)||{known:false,id:null,rows:blankRows(reportRoster)};
+          if(!consistentRows(baseState.rows,reportRoster))throw Error('Student list changed; reconnect to verify the session.');
+          message($('saveStatus'),baseState.known?'Cached session · offline edits will sync after verification.':'Offline new-session draft · existing server data will be checked before saving.');
+        }else message($('saveStatus'),baseState.id?'Saved record loaded.':'New class session.');
+        display=baseState.rows;
+      }
+      rows=rosterWith(display);entryBase=clone(baseState);
+      loaded=sel;baseline=snapshot();render(0);$('roster').hidden=false;
+    }catch(err){message(notice,'Load failed: '+err.message);}
+    finally{lock(false);updateUi();}
+  };
+  const existingOnlineSave=$('save').onclick;
+  $('save').onclick=async()=>{
+    if(busy||syncing||!loaded||!entryBase)return;
+    const changes=changedSections();
+    if((mode==='attendance'&&changes.presentation)||(mode==='presentation'&&changes.attendance)){
+      message($('saveStatus'),'Unsaved changes in both sections. Select Both to save everything.');return;
+    }
+    const previous=pendingFor(loaded);
+    const draft={sel:clone(loaded),base:clone(previous?.base||entryBase),mode:previous?selectedMode(previous.mode,mode):mode,rows:JSON.parse(snapshot()),savedAt:new Date().toISOString(),error:''};
+    try{validateDraft(draft,reportRoster);}catch(err){message($('saveStatus'),err.message);return;}
+    if(!vault){
+      if(token&&networkAvailable()&&entryBase.known) return existingOnlineSave();
+      message($('saveStatus'),'Cannot save offline: encrypted storage is unavailable. Keep this page open and reconnect.');return;
+    }
+    lock(true);
+    try {
+      const next=clone(vault);next.pending=next.pending.filter(x=>!sameSelection(x.sel,draft.sel));next.pending.push(draft);
+      await persist(next);baseline=snapshot();
+      message($('saveStatus'),'Saved securely on this device · pending server sync.');
+    }catch(err){message($('saveStatus'),'Not saved: '+err.message);return;}
+    finally{lock(false);updateUi();}
+    if(token&&navigator.onLine!==false) await syncAll();
+  };
+  async function syncDraft(d,liveRoster) {
+    validateDraft(d,liveRoster);
+    if(!consistentRows(d.base.rows,liveRoster))throw Error('Roster changed; review this draft before syncing.');
+    const current=await remote(d.sel,liveRoster);
+    // If a prior submission was accepted but its reply was lost, do not write again.
+    if(current.id&&sameData(current.rows,d.rows,d.mode))return current;
+    if(d.base.known) {
+      if(d.base.id!==current.id||!sameData(current.rows,d.base.rows,d.mode))throw Error('Conflict: the saved session changed. Local draft retained; review manually.');
+    }else if(current.id)throw Error('Conflict: a session already exists on the server. Local draft retained; review manually.');
+    const id=await request('/rest/v1/rpc/save_cr_session',{method:'POST',body:JSON.stringify({p_subject:d.sel.subject,p_date:d.sel.date,p_number:d.sel.number,p_mode:d.mode,p_rows:d.rows})});
+    if(typeof id!=='string'||!id)throw Error('Save not confirmed. Draft retained.');
+    const saved=await remote(d.sel,liveRoster);
+    if(saved.id!==id||!sameData(saved.rows,d.rows,d.mode))throw Error('Server verification did not match. Draft retained.');
+    return saved;
+  }
+  async function syncAll() {
+    if(syncing||busy||!vault||!token||navigator.onLine===false||!vault.pending.length){updateUi();return;}
+    if(dirty()){message(notice,'Save the current edits before syncing pending drafts.');return;}
+    syncing=true;lock(true);updateUi();
+    try{
+      const liveRoster=await request('/rest/v1/students?select=id,name&order=name');
+      if(!Array.isArray(liveRoster)||!consistentRows(liveRoster,reportRoster))throw Error('Student list changed. Sign in again to review pending drafts.');
+      for(const item of clone(vault.pending)) {
+        const draft=pendingFor(item.sel);if(!draft)continue;
+        try{
+          const saved=await syncDraft(draft,liveRoster);
+          const next=clone(vault);next.pending=next.pending.filter(x=>!sameSelection(x.sel,draft.sel));remember(next,draft.sel,saved);await persist(next);
+          if(sameSelection(loaded,draft.sel)){
+            rows=rosterWith(saved.rows);entryBase=clone(saved);baseline=snapshot();render(0);
+            message($('saveStatus'),'Saved to Supabase and verified ✓ · Sheets update on the next scheduled sync.');
+          }
+          clearAnalytics();
+        }catch(err){
+          if(authExpired(err))token='';
+          if(isTransport(err)||!token){message(notice,err.message+' Draft retained.');break;}
+          const next=clone(vault), remain=next.pending.find(x=>sameSelection(x.sel,draft.sel));
+          if(remain){remain.error=err.message;try{await persist(next);}catch(storageError){message(notice,'Draft retained. '+storageError.message);break;}}
+          if(sameSelection(loaded,draft.sel))message($('saveStatus'),err.message);
+        }
+      }
+      if(token)refreshToday();
+    }catch(err){if(authExpired(err))token='';message(notice,'Sync stopped: '+err.message+' Local records retained.');}
+    finally{syncing=false;lock(false);updateUi();}
+  }
+  syncButton.onclick=syncAll;
+  $('logout').onclick=()=>{
+    if(busy||syncing)return;
+    if(dirty()&&!confirm('Discard unsaved edits and sign out?'))return;
+    if(vault?.pending.length&&!confirm('Pending drafts will stay encrypted on this device. You can unlock them by signing in again. Sign out?'))return;
+    loaded=null;baseline='';entryBase=null;activeEmail='';accountId='';resetVault();persistenceWarning='';oldLogout();
+    pendingList.replaceChildren();$('reconnectPassword').value='';
+  };
+  window.addEventListener('offline',()=>{networkFault=true;updateUi();});
+  window.addEventListener('online',()=>{networkFault=false;updateUi();if(token)syncAll();});
+  window.addEventListener('focus',()=>{if(token&&navigator.onLine!==false&&vault?.pending.length)syncAll();});
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(()=>navigator.serviceWorker.ready).then(()=>{shellReady=true;updateUi();}).catch(()=>{shellReady=false;persistenceWarning='Offline app could not be cached. Open it again while online.';updateUi();});
+  }else{persistenceWarning='This browser cannot install the offline app.';updateUi();}
+})();

@@ -167,7 +167,7 @@
     $('progress').max=rows.length;$('studentCount').textContent=rows.length;
     $('login').hidden=true;$('workspace').hidden=false;$('entry').hidden=false;
     $('roster').hidden=true;loaded=null;baseline='';entryBase=null;
-    if(typeof setSemesters==='function')setSemesters(profile.semesters??null);if(typeof setSchedule==='function')setSchedule(profile.schedule??null);$('todayCount').textContent='—';const previewLaunch=!!token&&new URLSearchParams(location.search).get('view')==='student-preview';showTab(previewLaunch?'StudentPreview':'Home');render(0);
+    if(typeof setSemesters==='function')setSemesters(profile.semesters??null);if(typeof setSchedule==='function')setSchedule(profile.schedule??null);$('todayCount').textContent='—';const launch=token?new URLSearchParams(location.search).get('view'):null;showTab(launch==='student-preview'?'StudentPreview':launch==='support'?'Support':'Home');render(0);
     message(notice, token?'Private workspace · choose a subject and date.':'Offline workspace unlocked. New records stay encrypted on this device until online sign-in.');
     if(token) refreshToday();
     updateUi();
@@ -335,7 +335,7 @@
     if(busy||syncing)return;
     if(dirty()&&!confirm('Discard unsaved edits and sign out?'))return;
     if(vault?.pending.length&&!confirm('Pending drafts will stay encrypted on this device. You can unlock them by signing in again. Sign out?'))return;
-    loaded=null;baseline='';entryBase=null;activeEmail='';accountId='';resetVault();persistenceWarning='';oldLogout();if(typeof clearResources==='function')clearResources();if(typeof clearStudentPreview==='function')clearStudentPreview();if(typeof setSemesters==='function')setSemesters(null);if(typeof setSchedule==='function')setSchedule(null);
+    loaded=null;baseline='';entryBase=null;activeEmail='';accountId='';resetVault();persistenceWarning='';oldLogout();if(typeof clearResources==='function')clearResources();if(typeof clearStudentPreview==='function')clearStudentPreview();if(typeof clearSupportInbox==='function')clearSupportInbox();if(typeof setSemesters==='function')setSemesters(null);if(typeof setSchedule==='function')setSchedule(null);
     pendingList.replaceChildren();$('reconnectPassword').value='';
   };
   window.addEventListener('offline',()=>{networkFault=true;updateUi();});
@@ -345,3 +345,4 @@
     navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(()=>navigator.serviceWorker.ready).then(()=>{shellReady=true;updateUi();}).catch(()=>{shellReady=false;persistenceWarning='Offline app could not be cached. Open it again while online.';updateUi();});
   }else{persistenceWarning='This browser cannot install the offline app.';updateUi();}
 })();
+

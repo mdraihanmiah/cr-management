@@ -100,9 +100,9 @@
   function updateUi() {
     const online=navigator.onLine!==false&&!networkFault;
     const count=vault?.pending.length||0;
-    status.textContent=online&&token?'● Online':online&&!token?'● Reconnect to sync':'● Offline';
+    crLabel(status,online&&token?'● Online':online&&!token?'● Reconnect to sync':'● Offline');
     status.dataset.state=online&&token?'online':'offline';
-    $('offlineReady').textContent=vault?(shellReady?'Offline ready on this device':'Preparing offline app…'):(persistenceWarning||'Offline storage unavailable');
+    crLabel($('offlineReady'),vault?(shellReady?'Offline ready on this device':'Preparing offline app…'):(persistenceWarning||'Offline storage unavailable'));
     $('pendingCount').textContent=count+' pending';
     syncButton.disabled=syncing||busy||!token||navigator.onLine===false||count===0;
     reconnectForm.hidden=!!token||navigator.onLine===false||!activeEmail;
@@ -160,7 +160,7 @@
   }
   function enter(profile) {
     accountId=profile.account;
-    $('subject').replaceChildren(new Option('Choose subject',''));
+    $('subject').replaceChildren(crLabel(new Option('',''),'Choose subject'));
     profile.subjects.forEach(s=>$('subject').add(new Option(s.name+' — '+(s.teacher||''),s.id)));
     initAnalytics(profile.roster,profile.subjects);
     rows=rosterWith([]);

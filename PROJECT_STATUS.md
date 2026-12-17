@@ -26,3 +26,9 @@ Student access remains closed until explicit launch approval. Reminders default 
 - Database policies tested using rolled-back admin/non-admin transactions; signed-in browser and Telegram end-to-end testing pending.
 
 - Security advisor: leaked password protection remains disabled; review Auth settings before launch.
+
+## Language and pre-launch security checkpoint
+- EN/RU selector persists on the device; static dashboard, login, navigation, attendance labels, private setup and common offline connection labels translated. Runtime report content, remaining module messages and Telegram multilingual UI still require localization. Database values and user content stay unchanged.
+- Production database check: RLS enabled on all public tables, no anon/public RLS policies or public buckets; anonymous and unrelated authenticated role checks returned no student data. Four public RPCs are invoker-only and not executable by anon. Telegram admin-only gate and webhook credential validation remain unchanged.
+- Localization unit checks (language toggle, labels, preference, option values, user content) and JavaScript syntax checks passed. Browser test was blocked by missing Chromium executable; actual signed-in testing remains pending. Auth advisor flags leaked-password protection as disabled.
+- Final end-to-end testing must follow completion of all remaining phases. Student access remains closed.

@@ -148,10 +148,14 @@
     if(!auth?.access_token||!auth?.user?.id) throw Error('Online sign-in was not confirmed.');
     token=auth.access_token;
     try {
-      const [students,subjects]=await Promise.all([request('/rest/v1/students?select=id,name&order=name'),request('/rest/v1/subjects?select=id,name,teacher&order=name')]);
+      const [allStudents,allSubjects,semesters,members,assignments,recorded]=await Promise.all([request('/rest/v1/students?select=id,name&order=name'),request('/rest/v1/subjects?select=id,name,teacher&order=name'),request('/rest/v1/cr_semesters?select=*&order=semester_no'),request('/rest/v1/cr_semester_students?select=semester_no,student_id,is_active'),request('/rest/v1/cr_semester_subjects?select=semester_no,subject_id'),request('/rest/v1/sessions?select=semester_no,id')]);
+      if(!semesters.some(s=>s.semester_no===3&&s.status==='active'))throw Error('Semester 3 is no longer active. Existing offline drafts remain safe. Contact the CR before continuing.');
+      const students=allStudents.filter(s=>members.some(m=>m.semester_no===3&&m.student_id===s.id&&m.is_active));
+      const subjects=allSubjects.filter(s=>assignments.some(m=>m.semester_no===3&&m.subject_id===s.id));
+      const semesterOverview=semesters.map(s=>({...s,students:members.filter(m=>m.semester_no===s.semester_no&&m.is_active).length,subjects:assignments.filter(m=>m.semester_no===s.semester_no).length,recorded:recorded.filter(m=>m.semester_no===s.semester_no).length}));
       if(!Array.isArray(students)||!students.length||!Array.isArray(subjects)||!subjects.length) throw Error('This account has no workspace access.');
       let schedule=null;try{const result=await request('/rest/v1/cr_schedule?select=*&semester_no=eq.3&order=class_date,start_time');if(Array.isArray(result))schedule=result;}catch{/* schedule must not block existing sign-in */}
-      return {account:auth.user.id,roster:students,subjects,schedule};
+      return {account:auth.user.id,roster:students,subjects,schedule,semesters:semesterOverview};
     }catch(e){token='';throw e;}
   }
   function enter(profile) {
@@ -163,7 +167,7 @@
     $('progress').max=rows.length;$('studentCount').textContent=rows.length;
     $('login').hidden=true;$('workspace').hidden=false;$('entry').hidden=false;
     $('roster').hidden=true;loaded=null;baseline='';entryBase=null;
-    if(typeof setSchedule==='function')setSchedule(profile.schedule??null);$('todayCount').textContent='—';showTab('Home');render(0);
+    if(typeof setSemesters==='function')setSemesters(profile.semesters??null);if(typeof setSchedule==='function')setSchedule(profile.schedule??null);$('todayCount').textContent='—';showTab('Home');render(0);
     message(notice, token?'Private workspace · choose a subject and date.':'Offline workspace unlocked. New records stay encrypted on this device until online sign-in.');
     if(token) refreshToday();
     updateUi();
@@ -181,14 +185,14 @@
       if(profile) {
         try{
           await unlock(email,password,true,profile);
-          const next=clone(vault);next.roster=profile.roster;next.subjects=profile.subjects;if(Array.isArray(profile.schedule))next.schedule=profile.schedule;else profile.schedule=next.schedule??null;
+          const next=clone(vault);next.roster=profile.roster;next.subjects=profile.subjects;next.semesters=profile.semesters;if(Array.isArray(profile.schedule))next.schedule=profile.schedule;else profile.schedule=next.schedule??null;
           await persist(next);
         }catch(err){persistenceWarning=err.message;resetVault();}
         enter(profile);
         if(vault?.pending.length) setTimeout(syncAll,0);
       }else{
         await unlock(email,password,false,null);
-        enter({account:vault.account,roster:vault.roster,subjects:vault.subjects,schedule:vault.schedule??null});
+        enter({account:vault.account,roster:vault.roster,subjects:vault.subjects,schedule:vault.schedule??null,semesters:vault.semesters??null});
       }
     }catch(err){token='';activeEmail='';resetVault();message(notice,err.message);}
     finally{$('password').value='';button.disabled=false;}
@@ -200,20 +204,20 @@
       const p=await signIn(activeEmail,password);
       if(p.account!==accountId){token='';throw Error('This is not the offline workspace owner.');}
       if(vault){
-        const next=clone(vault);next.roster=p.roster;next.subjects=p.subjects;if(Array.isArray(p.schedule))next.schedule=p.schedule;else p.schedule=next.schedule??null;
+        const next=clone(vault);next.roster=p.roster;next.subjects=p.subjects;next.semesters=p.semesters;if(Array.isArray(p.schedule))next.schedule=p.schedule;else p.schedule=next.schedule??null;
         await persist(next);
       }
       if(!consistentRows(reportRoster,p.roster)){
         if(dirty()) { token='';throw Error('Roster changed. Save current draft locally and sign in again.'); }
         enter(p);
       }
-      if(typeof setSchedule==='function'&&Array.isArray(p.schedule))setSchedule(p.schedule);message(notice,'Online sign-in confirmed.');
+      if(typeof setSemesters==='function')setSemesters(p.semesters??null);if(typeof setSchedule==='function'&&Array.isArray(p.schedule))setSchedule(p.schedule);message(notice,'Online sign-in confirmed.');
     }catch(err){token='';message(notice,err.message);}
     finally{$('reconnectPassword').value='';lock(false);updateUi();}
     if(token) syncAll();
   };
   async function remote(sel,roster) {
-    const sessions=await request('/rest/v1/sessions?select=id&subject_id=eq.'+encodeURIComponent(sel.subject)+'&class_date=eq.'+encodeURIComponent(sel.date)+'&session_number=eq.'+sel.number);
+    const sessions=await request('/rest/v1/sessions?select=id&semester_no=eq.3&subject_id=eq.'+encodeURIComponent(sel.subject)+'&class_date=eq.'+encodeURIComponent(sel.date)+'&session_number=eq.'+sel.number);
     if(!Array.isArray(sessions)||sessions.length>1)throw Error('Unexpected duplicate session. Review on the server.');
     const id=sessions[0]?.id||null, data=blankRows(roster);
     if(id) {
@@ -302,7 +306,7 @@
     if(dirty()){message(notice,'Save the current edits before syncing pending drafts.');return;}
     syncing=true;lock(true);updateUi();
     try{
-      const liveRoster=await request('/rest/v1/students?select=id,name&order=name');
+      const [allRoster,memberRows]=await Promise.all([request('/rest/v1/students?select=id,name&order=name'),request('/rest/v1/cr_semester_students?select=student_id&semester_no=eq.3&is_active=eq.true')]);const liveRoster=allRoster.filter(s=>memberRows.some(m=>m.student_id===s.id));
       if(!Array.isArray(liveRoster)||!consistentRows(liveRoster,reportRoster))throw Error('Student list changed. Sign in again to review pending drafts.');
       for(const item of clone(vault.pending)) {
         const draft=pendingFor(item.sel);if(!draft)continue;
@@ -331,7 +335,7 @@
     if(busy||syncing)return;
     if(dirty()&&!confirm('Discard unsaved edits and sign out?'))return;
     if(vault?.pending.length&&!confirm('Pending drafts will stay encrypted on this device. You can unlock them by signing in again. Sign out?'))return;
-    loaded=null;baseline='';entryBase=null;activeEmail='';accountId='';resetVault();persistenceWarning='';oldLogout();if(typeof setSchedule==='function')setSchedule(null);
+    loaded=null;baseline='';entryBase=null;activeEmail='';accountId='';resetVault();persistenceWarning='';oldLogout();if(typeof setSemesters==='function')setSemesters(null);if(typeof setSchedule==='function')setSchedule(null);
     pendingList.replaceChildren();$('reconnectPassword').value='';
   };
   window.addEventListener('offline',()=>{networkFault=true;updateUi();});

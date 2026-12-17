@@ -150,7 +150,8 @@
     try {
       const [students,subjects]=await Promise.all([request('/rest/v1/students?select=id,name&order=name'),request('/rest/v1/subjects?select=id,name,teacher&order=name')]);
       if(!Array.isArray(students)||!students.length||!Array.isArray(subjects)||!subjects.length) throw Error('This account has no workspace access.');
-      return {account:auth.user.id,roster:students,subjects};
+      let schedule=null;try{const result=await request('/rest/v1/cr_schedule?select=*&semester_no=eq.3&order=class_date,start_time');if(Array.isArray(result))schedule=result;}catch{/* schedule must not block existing sign-in */}
+      return {account:auth.user.id,roster:students,subjects,schedule};
     }catch(e){token='';throw e;}
   }
   function enter(profile) {
@@ -162,7 +163,7 @@
     $('progress').max=rows.length;$('studentCount').textContent=rows.length;
     $('login').hidden=true;$('workspace').hidden=false;$('entry').hidden=false;
     $('roster').hidden=true;loaded=null;baseline='';entryBase=null;
-    $('todayCount').textContent='—';showTab('Home');render(0);
+    if(typeof setSchedule==='function')setSchedule(profile.schedule??null);$('todayCount').textContent='—';showTab('Home');render(0);
     message(notice, token?'Private workspace · choose a subject and date.':'Offline workspace unlocked. New records stay encrypted on this device until online sign-in.');
     if(token) refreshToday();
     updateUi();
@@ -180,14 +181,14 @@
       if(profile) {
         try{
           await unlock(email,password,true,profile);
-          const next=clone(vault);next.roster=profile.roster;next.subjects=profile.subjects;
+          const next=clone(vault);next.roster=profile.roster;next.subjects=profile.subjects;if(Array.isArray(profile.schedule))next.schedule=profile.schedule;else profile.schedule=next.schedule??null;
           await persist(next);
         }catch(err){persistenceWarning=err.message;resetVault();}
         enter(profile);
         if(vault?.pending.length) setTimeout(syncAll,0);
       }else{
         await unlock(email,password,false,null);
-        enter({account:vault.account,roster:vault.roster,subjects:vault.subjects});
+        enter({account:vault.account,roster:vault.roster,subjects:vault.subjects,schedule:vault.schedule??null});
       }
     }catch(err){token='';activeEmail='';resetVault();message(notice,err.message);}
     finally{$('password').value='';button.disabled=false;}
@@ -199,14 +200,14 @@
       const p=await signIn(activeEmail,password);
       if(p.account!==accountId){token='';throw Error('This is not the offline workspace owner.');}
       if(vault){
-        const next=clone(vault);next.roster=p.roster;next.subjects=p.subjects;
+        const next=clone(vault);next.roster=p.roster;next.subjects=p.subjects;if(Array.isArray(p.schedule))next.schedule=p.schedule;else p.schedule=next.schedule??null;
         await persist(next);
       }
       if(!consistentRows(reportRoster,p.roster)){
         if(dirty()) { token='';throw Error('Roster changed. Save current draft locally and sign in again.'); }
         enter(p);
       }
-      message(notice,'Online sign-in confirmed.');
+      if(typeof setSchedule==='function'&&Array.isArray(p.schedule))setSchedule(p.schedule);message(notice,'Online sign-in confirmed.');
     }catch(err){token='';message(notice,err.message);}
     finally{$('reconnectPassword').value='';lock(false);updateUi();}
     if(token) syncAll();
@@ -330,7 +331,7 @@
     if(busy||syncing)return;
     if(dirty()&&!confirm('Discard unsaved edits and sign out?'))return;
     if(vault?.pending.length&&!confirm('Pending drafts will stay encrypted on this device. You can unlock them by signing in again. Sign out?'))return;
-    loaded=null;baseline='';entryBase=null;activeEmail='';accountId='';resetVault();persistenceWarning='';oldLogout();
+    loaded=null;baseline='';entryBase=null;activeEmail='';accountId='';resetVault();persistenceWarning='';oldLogout();if(typeof setSchedule==='function')setSchedule(null);
     pendingList.replaceChildren();$('reconnectPassword').value='';
   };
   window.addEventListener('offline',()=>{networkFault=true;updateUi();});

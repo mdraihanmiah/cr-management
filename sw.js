@@ -1,5 +1,5 @@
 /* Only public, immutable application-shell assets. Never cache API/auth requests. */
-const CACHE = 'cr251623-shell-v8';
+const CACHE = 'cr251623-shell-v9';
 const ROOT = new URL('./', self.location.href);
 const FILES = ['index.html','offline.js','resources.js','student-preview.js','manifest.webmanifest','icon.svg'];
 const ALLOWED = new Set(FILES.map(f=>new URL(f,ROOT).href));
@@ -37,3 +37,4 @@ self.addEventListener('fetch',event=>{
     }
   })());
 });
+

@@ -16,7 +16,7 @@
   const networkAvailable = () => navigator.onLine !== false && !networkFault;
   const isTransport = e => e?.transport === true;
   const authExpired = e => e?.status === 401;
-  const validStatus = s => ['Present','Absent','Late'].includes(s);
+  const validStatus = s => ['Present','Absent','Late','Excused','Medical Leave'].includes(s);
   function message(el, text) { el.textContent = text; }
   function blankRows(roster) { return roster.map(r => ({id:r.id,status:'',topics:[]})); }
   function sortIds(a) { return a.map(x=>x.id).sort().join('|'); }

@@ -2,6 +2,7 @@
 (()=>{
  'use strict';
  const catalog={
+ "Refresh student records":"Обновить записи студента",
  "Private login": "Закрытый вход",
  "Sign in once online to prepare encrypted offline access on this device.": "Войдите в систему онлайн, чтобы настроить защищённый офлайн-доступ на этом устройстве.",
  "Email": "Электронная почта",

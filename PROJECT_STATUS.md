@@ -41,3 +41,8 @@ Student access remains closed until explicit launch approval. Reminders default 
 
 - Verified all five private report files exist; existing hourly report automation was paused. Updated its instructions for all five statuses, semester-3 scoping, eligible denominator, and correction/undo idempotency; left paused as found. Live report read/write verification and resume remain pending.
 - Student preview calculation tests passed: P+L+A+E+M = 67%; P+L = 100%; A = 0%; excluded-only/empty = not recorded. Existing 17 students, 1 session, 17 attendance, 0 presentation and 0 correction records remain; no test sessions persisted.
+
+## Student dashboard / personal academic report checkpoint
+- Four student menu categories remain intact. Performance uses freshly loaded data for the selected student, per-subject class history and attendance/presentation progress, known-requirement pending totals, task progress, and explicit missing/unconfigured labels. Student access remains closed; only owner preview is available.
+- Personal report: per-subject summary, saved-class details, task statuses, correction/reversal history, semester 1–2 data-unavailable note, CSV export and browser print/Save PDF. Print is scoped to the selected report; no data permanently cached in the report view. No university grades or achievements inferred.
+- Pure calculation tests passed five statuses/missing rows, unknown requirements, presentation counts, task progress, CSV formula protection and mixed-student rejection for attendance, presentation, task submissions and corrections. JavaScript syntax checked. Actual authenticated browser and print/PDF testing, final student login, full localization and live data validation pending.

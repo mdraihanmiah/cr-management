@@ -2,11 +2,11 @@
 (()=>{
  const root=$('previewContent'),status=$('previewStatus'),tabs=$('previewTabs'),select=$('previewStudent');
  const initialTab=new URLSearchParams(location.search).get('tab');
- let view=['performance','tasks','notices'].includes(initialTab)?initialTab:'performance',generation=0,reportCache=null,previewDate=moscowDay();
+ let view=['performance','tasks','notices','schedule'].includes(initialTab)?initialTab:'performance',generation=0,reportCache=null,previewDate=moscowDay();
  const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
  const authOk=()=>!!token&&navigator.onLine!==false;
  const context=()=>({gen:generation,auth:token,student:select.value});
- const valid=c=>c.gen===generation&&c.auth===token&&!!token&&c.student===select.value;
+ const valid=c=>c.gen===generation&&c.auth===token&&!!token&&navigator.onLine!==false&&!$('studentPreview').hidden&&c.student===select.value;
  const button=(label,fn)=>{const b=node('button',label);b.type='button';b.onclick=fn;return b};
  const card=(title,lines=[],body='')=>{const c=node('article',undefined,'preview-card');c.append(node('strong',title));for(const line of lines)if(line)c.append(node('small',line));if(body)c.append(node('p',body));return c};
  const say=s=>{status.textContent=s};
@@ -17,23 +17,48 @@
  const allSubjects=()=>{const map=new Map();for(const s of reportSubjects)map.set(norm(s.name),{name:s.name,teachers:new Set(s.teacher?[s.teacher]:[]),tracked:true,id:s.id});for(const s of scheduleRows||[]){const k=norm(s.subject_en);if(!k)continue;if(!map.has(k))map.set(k,{name:s.subject_en,teachers:new Set(),tracked:false});if(s.teacher)map.get(k).teachers.add(s.teacher)}return [...map.values()].sort((a,b)=>a.name.localeCompare(b.name));};
  const calc=rows=>{const attended=rows.filter(a=>a.status==='Present'||a.status==='Late').length,absent=rows.filter(a=>a.status==='Absent').length,excluded=rows.filter(a=>a.status==='Excused'||a.status==='Medical Leave').length,eligible=attended+absent;return {attended,absent,excluded,eligible,percent:eligible?Math.round(attended/eligible*100)+'%':'Not recorded'}};
  async function records(c){
-   if(reportCache?.student===c.student)return reportCache;
    const sessions=await readAll('/rest/v1/sessions?select=id,subject_id,class_date,session_number&semester_no=eq.3&order=class_date,session_number,id');
    const attendance=[],presentations=[];
-   for(let i=0;i<sessions.length;i+=40){const ids=sessions.slice(i,i+40).map(x=>x.id).join(',');const [a,p]=await Promise.all([readAll('/rest/v1/attendance?select=id,session_id,status&student_id=eq.'+encodeURIComponent(c.student)+'&session_id=in.('+ids+')&order=id'),readAll('/rest/v1/presentations?select=id,session_id,topic&student_id=eq.'+encodeURIComponent(c.student)+'&session_id=in.('+ids+')&order=id')]);attendance.push(...a);presentations.push(...p);}
-   const data={student:c.student,sessions,attendance,presentations};if(valid(c))reportCache=data;return data;
+   for(let i=0;i<sessions.length;i+=40){const ids=sessions.slice(i,i+40).map(x=>x.id).join(',');const [a,p]=await Promise.all([readAll('/rest/v1/attendance?select=id,session_id,student_id,status&student_id=eq.'+encodeURIComponent(c.student)+'&session_id=in.('+ids+')&order=id'),readAll('/rest/v1/presentations?select=id,session_id,student_id,topic&student_id=eq.'+encodeURIComponent(c.student)+'&session_id=in.('+ids+')&order=id')]);attendance.push(...a);presentations.push(...p);}
+   return {student:c.student,sessions,attendance,presentations};
  }
+ async function loadAcademicReport(c){
+   const f='&student_id=eq.'+encodeURIComponent(c.student);
+   const [data,requirements,corrections,tasks,submissions]=await Promise.all([
+     records(c),readAll('/rest/v1/cr_presentation_requirements?select=subject_id,required_count,due_on&semester_no=eq.3&order=subject_id'),
+     readAll('/rest/v1/cr_attendance_corrections?select=*&semester_no=eq.3'+f+'&order=created_at.desc,id'),
+     readAll('/rest/v1/cr_tasks?select=id,title,subject_name,due_on&semester_no=eq.3&order=due_on.asc.nullslast,id'),
+     readAll('/rest/v1/cr_task_submissions?select=task_id,student_id,decision,created_at&semester_no=eq.3'+f+'&order=created_at.desc,id')
+   ]);
+   if(!valid(c))return null;
+   const student=reportRoster.find(x=>x.id===c.student);
+   return {data,report:crAcademicReport.build({student,subjects:reportSubjects,sessions:data.sessions,attendance:data.attendance,presentations:data.presentations,requirements,corrections,tasks,submissions,asOf:moscowDay()})};
+ }
+ const percent=crAcademicReport.pct;
+ const metric=(container,label,value)=>{const box=node('div');box.append(node('strong',String(value)),node('small',label));container.append(box)};
+ const taskCounts=report=>['Pending','Overdue','Awaiting approval','Rejected','Completed'].map(name=>[name,report.tasks.filter(t=>t.state===name).length]);
  async function performance(c){
-   const [data,requirements]=await Promise.all([records(c),readAll('/rest/v1/cr_presentation_requirements?select=subject_id,required_count,due_on&semester_no=eq.3&order=subject_id')]);if(!valid(c))return;
-   const total=calc(data.attendance),kpi=node('div',undefined,'preview-kpis');
-   for(const [name,value] of [['Attendance',total.percent],['Presentations recorded',data.presentations.length]]){const box=node('div');box.append(node('strong',String(value)),node('small',name));kpi.append(box)}root.append(kpi);
-   root.append(node('p','Present and Late count as attended. Excused and Medical Leave are excluded. Requirements are shown only when confirmed by the CR.','muted'));
-   if(typeof renderAttendanceCorrection==='function')await renderAttendanceCorrection(root,c,data,()=>valid(c));if(!valid(c))return;
-   for(const s of reportSubjects){const ids=new Set(data.sessions.filter(x=>x.subject_id===s.id).map(x=>x.id)),a=data.attendance.filter(x=>ids.has(x.session_id)),p=data.presentations.filter(x=>ids.has(x.session_id)),stats=calc(a),req=requirements.find(r=>r.subject_id===s.id),detail=req?' / '+req.required_count+' · '+Math.max(0,req.required_count-p.length)+' pending'+(req.due_on?' · Due '+req.due_on:''):' · Requirement not set';root.append(card(s.name,['Attendance: '+stats.percent,'Attended '+stats.attended+' · Absent '+stats.absent+' · Excluded '+stats.excluded,'Presentations: '+p.length+detail]));
-     const history=node('details'),head=node('summary','Class history');history.append(head);const relevant=data.sessions.filter(x=>ids.has(x.id));if(!relevant.length)history.append(node('p','No recorded sessions.','muted'));else for(const x of relevant){const att=a.find(q=>q.session_id===x.id);const topics=p.filter(q=>q.session_id===x.id).map(q=>q.topic).filter(Boolean);history.append(node('p',x.class_date+' · Class '+x.session_number+' · '+(att?.status||'Attendance not recorded')+' · '+(topics.length?topics.join('; '):'No presentations recorded')))}root.lastChild.append(history);
+   const result=await loadAcademicReport(c);if(!result||!valid(c))return;
+   const {data,report}=result,total=report.attendance,pres=report.presentation,kpi=node('div',undefined,'preview-kpis');
+   metric(kpi,'Attendance',percent(total.percent));metric(kpi,'Presentations recorded',pres.given);
+   metric(kpi,'Pending presentations (configured subjects)',pres.knownSubjects?pres.pending:'Not configured');
+   metric(kpi,'Completed tasks',report.tasks.length?report.tasks.filter(t=>t.state==='Completed').length+' / '+report.tasks.length:'No tasks recorded');root.append(kpi);
+   root.append(node('p','Present and Late count as attended. Excused, Medical Leave and missing marks are excluded. Presentation requirements configured for '+pres.knownSubjects+' of '+pres.totalSubjects+' tracked subjects.','muted'));
+   const list=node('div',undefined,'resource-list');
+   for(const course of report.courseReports){
+     const detail=node('details',undefined,'preview-card');detail.append(node('summary',course.name),node('small',course.teacher));
+     const metrics=node('div',undefined,'preview-kpis');metric(metrics,'Attendance',percent(course.percent));metric(metrics,'Presentations',course.given+' / '+(course.required===null?'—':course.required));detail.append(metrics);
+     detail.append(node('p','Present '+course.present+' · Late '+course.late+' · Absent '+course.absent+' · Excused '+course.excused+' · Medical Leave '+course.medical),node('small','Saved classes: '+course.classes.length+' · Attendance not recorded: '+course.unrecorded),
+       node('p',course.required===null?'Presentation requirement not set.':course.pending+' presentations pending'+(course.dueOn?' · Due '+course.dueOn:'')));
+     const history=node('div',undefined,'resource-list');history.append(node('strong','Class history'));
+     if(!course.classes.length)history.append(node('small','No saved class records. This does not mean no classes were held.'));
+     for(const d of course.classes){const item=card(d.date+' · Class '+d.number,[d.attendance||'Attendance not recorded',d.topics.length+' presentations'],d.topics.join('; '));history.append(item)}detail.append(history);list.append(detail);
    }
-   if(!reportSubjects.length)empty('No tracked subjects.');
-   const rep=node('details',undefined,'preview-card');rep.append(node('summary','Personal Academic Report'),button('Download CSV',()=>exportReport(c)));root.append(rep);say('Saved records only · selected student.');
+   root.append(list);
+   if(!report.courseReports.length)empty('No tracked subjects.');
+   if(typeof renderAttendanceCorrection==='function')await renderAttendanceCorrection(root,c,data,()=>valid(c));if(!valid(c))return;
+   const rep=node('details',undefined,'preview-card');rep.append(node('summary','Personal Academic Report'),node('p',report.student.name+' · Group 251-623 · Semester 3'),node('small','Semester 1–2: source records unavailable. No academic results inferred.'),node('small','Saved data as of '+report.asOf+' · Moscow'),node('p','Attendance '+percent(total.percent)+' · '+total.attended+' / '+total.eligible+' eligible marks'),node('p',taskCounts(report).map(([k,v])=>k+': '+v).join(' · ')),node('small','Correction requests: '+report.corrections.length));
+   const row=node('div',undefined,'row');row.append(button('Download CSV',()=>exportReport(c,'csv')),button('Print / Save PDF',()=>exportReport(c,'print')));rep.append(row);root.append(rep);say('Saved records only · selected student.');
  }
  function schedule(profiles=[]){
    if(!Array.isArray(scheduleRows)){empty('Schedule is unavailable. Sign in online to load it.');return;}
@@ -105,15 +130,31 @@
    }
    say('Private admin preview · task records only. Student access and notifications remain off. Automatic task-to-presentation linking is not yet enabled.');
  }
- function csvEscape(v){let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}
- async function exportReport(c){try{const d=await records(c);if(!valid(c))return;const name=reportRoster.find(x=>x.id===c.student)?.name||'Student';const out=[['Personal report',name],['Semester',3],['Subject','Date','Session','Attendance','Presentations']];for(const s of d.sessions){const subject=reportSubjects.find(x=>x.id===s.subject_id)?.name||'Subject',a=d.attendance.find(x=>x.session_id===s.id),p=d.presentations.filter(x=>x.session_id===s.id);out.push([subject,s.class_date,s.session_number,a?.status||'Not recorded',p.map(x=>x.topic).join('; ')]);}const url=URL.createObjectURL(new Blob(['\ufeff'+out.map(r=>r.map(csvEscape).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'})),a=node('a');a.href=url;a.download='semester-3-personal-report.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}catch(e){if(valid(c))say(e.message);}}
+ function clearPrint(){document.body.classList.remove('cr-printing');document.getElementById('crPrintReport')?.remove()}
+ window.addEventListener('afterprint',clearPrint);window.addEventListener('pagehide',clearPrint);
+ function printReport(r){
+   clearPrint();const paper=node('article');paper.id='crPrintReport';paper.hidden=true;paper.append(node('h1','Personal Academic Report'),node('p',r.student.name+' · Group 251-623 · Semester 3'),node('p','As of '+r.asOf+' (Moscow) · CR records, not an official university transcript'),node('p','Semester 1–2 source records unavailable. Missing marks are not absences.'));
+   const sections=crAcademicReport.rows(r);let table=null,body=null;
+   for(const cells of sections.slice(6)){
+     if(!cells.length){table=null;body=null;continue}
+     if(!table){table=node('table');const head=table.createTHead().insertRow();for(const cell of cells)head.append(node('th',String(cell??'')));body=table.createTBody();paper.append(table);}
+     else{const tr=body.insertRow();for(const value of cells)tr.append(node('td',String(value??'')))}
+   }
+   document.body.append(paper);document.body.classList.add('cr-printing');window.print();
+ }
+ async function exportReport(c,format='csv'){try{
+   const result=await loadAcademicReport(c);if(!result||!valid(c))return;
+   if(format==='print'){printReport(result.report);return}
+   const out=crAcademicReport.rows(result.report),url=URL.createObjectURL(new Blob(['\ufeff'+out.map(r=>r.map(crAcademicReport.csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'})),a=node('a');a.href=url;a.download='semester-3-personal-report.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+ }catch(e){if(valid(c))say(e.message)}}
  function more(c){const report=card('Personal Academic Report',['Download the selected student’s recorded academic data.']);report.append(button('Download CSV',()=>exportReport(c)));root.append(report,card('Contact CR',['Planned · student account linking is not enabled.']));say('Private admin preview. No student requests or messages are sent.');}
  async function render(){generation++;root.replaceChildren();say('');for(const b of tabs.querySelectorAll('button'))b.classList.toggle('active',b.dataset.preview===view);
    if(!authOk()){say('Connect and sign in online to preview student data.');return;}if(!select.value){empty('Choose a student to preview.');return;}const c=context();try{if(view==='performance'){say('Loading selected student records…');await performance(c);}else if(view==='tasks'){say('Loading tasks…');await tasks(c);if(valid(c)){const lib=node('details',undefined,'preview-card');lib.append(node('summary','Study Materials Library'));root.append(lib);await materials(c,lib);}}else if(view==='schedule'){let profiles=[];try{profiles=await loadProfessorDirectory()}catch(e){if(valid(c))say('Professor profiles unavailable.')}if(!valid(c))return;schedule(profiles);const info=node('details',undefined,'preview-card');info.id='professorDirectory';info.append(node('summary','My Subjects & Teachers'));if(profiles.length)renderProfessorDirectory(info,profiles);else teachers(info);root.append(info);}else if(view==='notices'){say('Loading ready notices…');await notices(c);}else more(c);if(valid(c)&&typeof renderContextSupport==='function')await renderContextSupport(root,c,view,()=>valid(c));}catch(e){if(valid(c))say(e.message);}
  }
  $('quickStudentPreview').onclick=()=>showTab('StudentPreview');tabs.onclick=e=>{const v=e.target.dataset.preview;if(v){view=v;render();}};select.onchange=()=>{reportCache=null;render()};
  window.openStudentPreview=()=>{const prior=select.value;select.replaceChildren(new Option('Choose student',''),...reportRoster.map(s=>new Option(s.name,s.id)));if(reportRoster.some(s=>s.id===prior))select.value=prior;reportCache=null;render();};
- window.clearStudentPreview=()=>{generation++;reportCache=null;view='performance';select.replaceChildren();root.replaceChildren();say('');};
- window.addEventListener('offline',()=>{if(!$('studentPreview').hidden){generation++;reportCache=null;root.replaceChildren();say('Connect and sign in online to preview student data.');}});
+ window.clearStudentPreview=()=>{clearPrint();generation++;reportCache=null;view='performance';select.replaceChildren();root.replaceChildren();say('');};
+ $('previewRefresh').onclick=()=>render();
+ window.addEventListener('offline',()=>{clearPrint();if(!$('studentPreview').hidden){generation++;reportCache=null;root.replaceChildren();say('Connect and sign in online to preview student data.');}});
 })();
 

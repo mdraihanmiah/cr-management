@@ -37,14 +37,15 @@
  }
  const csvCell=v=>{let s=String(v??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
  const pct=n=>n===null?'Not recorded':n+'%';
- function rows(r){
-  const out=[['Personal Academic Report',r.student.name],['Group','251-623'],['Semester',r.semester],['As of (Moscow)',r.asOf],['Attendance rule','Present and Late count as attended; Excused and Medical Leave excluded. Missing records are not counted.'],['Semester 1–2','Source records unavailable'],[],['Subject','Present','Late','Absent','Excused','Medical Leave','Attendance not recorded in saved classes','Attendance %','Presentations given','Required','Pending','Deadline']];
-  for(const c of r.courseReports)out.push([c.name,c.present,c.late,c.absent,c.excused,c.medical,c.unrecorded,pct(c.percent),c.given,c.required??'Not configured',c.pending??'Not configured',c.dueOn??'']);
-  out.push([],['Subject','Date','Class','Attendance','Presentations','Topics']);
-  for(const c of r.courseReports)for(const d of c.classes)out.push([c.name,d.date,d.number,d.attendance??'Not recorded',d.topics.length,d.topics.join('; ')]);
-  out.push([],['Task','Subject','State','Deadline']);for(const t of r.tasks)out.push([t.name,t.subject,t.state,t.dueOn??'']);
-  out.push([],['Correction subject','Date','Class','Original','Requested','Decision','Reason','Review note','Requested at (ISO)','Reviewed at (ISO)','Reversal']);
-  for(const c of r.corrections)out.push([c.subject,c.date,c.number,c.old,c.requested,c.decision,c.reason,c.note,c.createdAt,c.reviewedAt,c.reversal?'Yes':'No']);
+ function rows(r,T=x=>x){
+  const L=a=>a.map(T);
+  const out=[[T('Personal Academic Report'),r.student.name],[T('Group'),'251-623'],[T('Semester'),r.semester],[T('As of (Moscow)'),r.asOf],L(['Attendance rule','Present and Late count as attended; Excused and Medical Leave excluded. Missing records are not counted.']),L(['Semester 1–2','Source records unavailable']),[],L(['Subject','Present','Late','Absent','Excused','Medical Leave','Attendance not recorded in saved classes','Attendance %','Presentations given','Required','Pending','Deadline'])];
+  for(const c of r.courseReports)out.push([c.name,c.present,c.late,c.absent,c.excused,c.medical,c.unrecorded,T(pct(c.percent)),c.given,c.required??T('Not configured'),c.pending??T('Not configured'),c.dueOn??'']);
+  out.push([],L(['Subject','Date','Class','Attendance','Presentations','Topics']));
+  for(const c of r.courseReports)for(const d of c.classes)out.push([c.name,d.date,d.number,T(d.attendance??'Not recorded'),d.topics.length,d.topics.join('; ')]);
+  out.push([],L(['Task','Subject','State','Deadline']));for(const t of r.tasks)out.push([t.name,t.subject,T(t.state),t.dueOn??'']);
+  out.push([],L(['Correction subject','Date','Class','Original','Requested','Decision','Reason','Review note','Requested at (ISO)','Reviewed at (ISO)','Reversal']));
+  for(const c of r.corrections)out.push([c.subject,c.date,c.number,T(c.old),T(c.requested),T(c.decision),c.reason,c.note,c.createdAt,c.reviewedAt,T(c.reversal?'Yes':'No')]);
   return out;
  }
  window.crAcademicReport={build,rows,csvCell,pct};

@@ -11,11 +11,18 @@ Student access remains closed until explicit launch approval. Reminders default 
 - Semester 1–2 records unavailable; do not reconstruct without source records.
 
 ## Implementation remaining
-- Student authentication and role-specific data access; pre-launch locked.
+- Student identity staging: owner-only Telegram numeric ID registry and private admin setup implemented; no student authentication or authorization enabled. Verified linking, auth/session issuance and role-specific access remain pending.
 - Attendance correction: admin-only request and atomic approval/rejection implemented; signed-in UI testing and Sheets sync verification pending.
 - Group presentation membership and correction approval; do not infer teams from topic.
-- Automatic presentation requirement/pending tracking, task-to-presentation linkage.
+- Per-subject presentation requirements and pending counts implemented in private setup/student preview; actual requirements, group recording and task-to-presentation linkage remain pending.
 - Notice read confirmation; student materials uploads/approval.
 - Support, late task approval, professor profile, and student dashboard end-to-end testing.
 - English/Russian localization, opt-in important notifications, admin activity history/undo, backup/restore and security tests.
 - Next semester: file submissions, resubmission, semester transition.
+
+## Launch safeguards
+- Pre-launch bot remains admin-only; no student ID registration triggers access or sends a message.
+- Private setup has no launch control. No dummy academic records or student IDs retained.
+- Database policies tested using rolled-back admin/non-admin transactions; signed-in browser and Telegram end-to-end testing pending.
+
+- Security advisor: leaked password protection remains disabled; review Auth settings before launch.

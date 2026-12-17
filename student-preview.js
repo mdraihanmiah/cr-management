@@ -24,12 +24,12 @@
    const data={student:c.student,sessions,attendance,presentations};if(valid(c))reportCache=data;return data;
  }
  async function performance(c){
-   const data=await records(c);if(!valid(c))return;
+   const [data,requirements]=await Promise.all([records(c),readAll('/rest/v1/cr_presentation_requirements?select=subject_id,required_count,due_on&semester_no=eq.3&order=subject_id')]);if(!valid(c))return;
    const total=calc(data.attendance),kpi=node('div',undefined,'preview-kpis');
    for(const [name,value] of [['Attendance',total.percent],['Presentations recorded',data.presentations.length]]){const box=node('div');box.append(node('strong',String(value)),node('small',name));kpi.append(box)}root.append(kpi);
-   root.append(node('p','Present and Late count as attended. Excused and Medical Leave are excluded. Presentation requirements have not been entered.','muted'));
+   root.append(node('p','Present and Late count as attended. Excused and Medical Leave are excluded. Requirements are shown only when confirmed by the CR.','muted'));
    if(typeof renderAttendanceCorrection==='function')await renderAttendanceCorrection(root,c,data,()=>valid(c));if(!valid(c))return;
-   for(const s of reportSubjects){const ids=new Set(data.sessions.filter(x=>x.subject_id===s.id).map(x=>x.id)),a=data.attendance.filter(x=>ids.has(x.session_id)),p=data.presentations.filter(x=>ids.has(x.session_id)),stats=calc(a);root.append(card(s.name,['Attendance: '+stats.percent,'Attended '+stats.attended+' · Absent '+stats.absent+' · Excluded '+stats.excluded,'Presentations: '+p.length+' · Requirement not set']));
+   for(const s of reportSubjects){const ids=new Set(data.sessions.filter(x=>x.subject_id===s.id).map(x=>x.id)),a=data.attendance.filter(x=>ids.has(x.session_id)),p=data.presentations.filter(x=>ids.has(x.session_id)),stats=calc(a),req=requirements.find(r=>r.subject_id===s.id),detail=req?' / '+req.required_count+' · '+Math.max(0,req.required_count-p.length)+' pending'+(req.due_on?' · Due '+req.due_on:''):' · Requirement not set';root.append(card(s.name,['Attendance: '+stats.percent,'Attended '+stats.attended+' · Absent '+stats.absent+' · Excluded '+stats.excluded,'Presentations: '+p.length+detail]));
      const history=node('details'),head=node('summary','Class history');history.append(head);const relevant=data.sessions.filter(x=>ids.has(x.id));if(!relevant.length)history.append(node('p','No recorded sessions.','muted'));else for(const x of relevant){const att=a.find(q=>q.session_id===x.id);const topics=p.filter(q=>q.session_id===x.id).map(q=>q.topic).filter(Boolean);history.append(node('p',x.class_date+' · Class '+x.session_number+' · '+(att?.status||'Attendance not recorded')+' · '+(topics.length?topics.join('; '):'No presentations recorded')))}root.lastChild.append(history);
    }
    if(!reportSubjects.length)empty('No tracked subjects.');
@@ -103,7 +103,7 @@
      }
      const question=field('Record a question on behalf of selected student (admin only)',area(),clar),ask=button('Save question',()=>{if(!question.value.trim()){say('Enter a question.');return}return write('cr_task_questions',{task_id:t.id,semester_no:3,student_id:c.student,question:question.value.trim()},ask)});clar.append(ask);cc.append(clar);root.append(cc);
    }
-   say('Private admin preview · task records only. Student access and notifications remain off. Presentation requirements and automatic linking are not yet enabled.');
+   say('Private admin preview · task records only. Student access and notifications remain off. Automatic task-to-presentation linking is not yet enabled.');
  }
  function csvEscape(v){let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}
  async function exportReport(c){try{const d=await records(c);if(!valid(c))return;const name=reportRoster.find(x=>x.id===c.student)?.name||'Student';const out=[['Personal report',name],['Semester',3],['Subject','Date','Session','Attendance','Presentations']];for(const s of d.sessions){const subject=reportSubjects.find(x=>x.id===s.subject_id)?.name||'Subject',a=d.attendance.find(x=>x.session_id===s.id),p=d.presentations.filter(x=>x.session_id===s.id);out.push([subject,s.class_date,s.session_number,a?.status||'Not recorded',p.map(x=>x.topic).join('; ')]);}const url=URL.createObjectURL(new Blob(['\ufeff'+out.map(r=>r.map(csvEscape).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'})),a=node('a');a.href=url;a.download='semester-3-personal-report.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}catch(e){if(valid(c))say(e.message);}}

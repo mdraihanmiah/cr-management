@@ -44,6 +44,9 @@
    metric(kpi,'Pending presentations (configured subjects)',pres.knownSubjects?pres.pending:'Not configured');
    metric(kpi,'Completed tasks',report.tasks.length?report.tasks.filter(t=>t.state==='Completed').length+' / '+report.tasks.length:'No tasks recorded');root.append(kpi);
    root.append(node('p','Present and Late count as attended. Excused, Medical Leave and missing marks are excluded. Presentation requirements configured for '+pres.knownSubjects+' of '+pres.totalSubjects+' tracked subjects.','muted'));
+   const downloadCard=node('article',undefined,'preview-card');downloadCard.append(crLabel(node('strong'),'Download My Performance Report'),crLabel(node('p',undefined,'muted'),'Save your own recorded attendance, presentations, tasks and correction history.'));const downloadRow=node('div',undefined,'row');
+   const downloadAction=(label,format)=>{const b=button(label,async()=>{if(!valid(c))return;for(const control of downloadRow.querySelectorAll('button'))control.disabled=true;try{await exportReport(c,format)}finally{if(valid(c))for(const control of downloadRow.querySelectorAll('button'))control.disabled=false}});crLabel(b,label);return b};
+   downloadRow.append(downloadAction('Download report (CSV)','csv'),downloadAction('Save as PDF / Print','print'));downloadCard.append(downloadRow);root.append(downloadCard);
    const list=node('div',undefined,'resource-list');
    for(const course of report.courseReports){
      const detail=node('details',undefined,'preview-card');detail.append(node('summary',course.name),node('small',course.teacher));
@@ -58,7 +61,7 @@
    if(!report.courseReports.length)empty('No tracked subjects.');
    if(typeof renderAttendanceCorrection==='function')await renderAttendanceCorrection(root,c,data,()=>valid(c));if(!valid(c))return;
    const rep=node('details',undefined,'preview-card');rep.append(node('summary','Personal Academic Report'),node('p',report.student.name+' · Group 251-623 · Semester 3'),node('small','Semester 1–2: source records unavailable. No academic results inferred.'),node('small','Saved data as of '+report.asOf+' · Moscow'),node('p','Attendance '+percent(total.percent)+' · '+total.attended+' / '+total.eligible+' eligible marks'),node('p',taskCounts(report).map(([k,v])=>k+': '+v).join(' · ')),node('small','Correction requests: '+report.corrections.length));
-   const row=node('div',undefined,'row');row.append(button('Download CSV',()=>exportReport(c,'csv')),button('Print / Save PDF',()=>exportReport(c,'print')));rep.append(row);root.append(rep);say('Saved records only · selected student.');
+   root.append(rep);say('Saved records only · selected student.');
  }
  function schedule(profiles=[]){
    if(!Array.isArray(scheduleRows)){empty('Schedule is unavailable. Sign in online to load it.');return;}

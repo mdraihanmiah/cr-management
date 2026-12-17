@@ -335,7 +335,7 @@
     if(busy||syncing)return;
     if(dirty()&&!confirm('Discard unsaved edits and sign out?'))return;
     if(vault?.pending.length&&!confirm('Pending drafts will stay encrypted on this device. You can unlock them by signing in again. Sign out?'))return;
-    loaded=null;baseline='';entryBase=null;activeEmail='';accountId='';resetVault();persistenceWarning='';oldLogout();if(typeof setSemesters==='function')setSemesters(null);if(typeof setSchedule==='function')setSchedule(null);
+    loaded=null;baseline='';entryBase=null;activeEmail='';accountId='';resetVault();persistenceWarning='';oldLogout();if(typeof clearResources==='function')clearResources();if(typeof setSemesters==='function')setSemesters(null);if(typeof setSchedule==='function')setSchedule(null);
     pendingList.replaceChildren();$('reconnectPassword').value='';
   };
   window.addEventListener('offline',()=>{networkFault=true;updateUi();});

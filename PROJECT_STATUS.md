@@ -12,7 +12,7 @@ Student access remains closed until explicit launch approval. Reminders default 
 
 ## Implementation remaining
 - Student identity staging: owner-only Telegram numeric ID registry and private admin setup implemented; no student authentication or authorization enabled. Verified linking, auth/session issuance and role-specific access remain pending.
-- Attendance correction: admin-only request and atomic approval/rejection implemented; signed-in UI testing and Sheets sync verification pending.
+- Attendance correction: admin-only request, atomic approval/rejection and revision-checked safe undo implemented; new edits cannot be overwritten by stale approvals/reversals. Signed-in UI testing, authenticated student requests and Sheets sync verification pending.
 - Group presentation membership and correction approval; do not infer teams from topic.
 - Per-subject presentation requirements and pending counts implemented in private setup/student preview; actual requirements, group recording and task-to-presentation linkage remain pending.
 - Notice read confirmation; student materials uploads/approval.
@@ -32,3 +32,12 @@ Student access remains closed until explicit launch approval. Reminders default 
 - Production database check: RLS enabled on all public tables, no anon/public RLS policies or public buckets; anonymous and unrelated authenticated role checks returned no student data. Four public RPCs are invoker-only and not executable by anon. Telegram admin-only gate and webhook credential validation remain unchanged.
 - Localization unit checks (language toggle, labels, preference, option values, user content) and JavaScript syntax checks passed. Browser test was blocked by missing Chromium executable; actual signed-in testing remains pending. Auth advisor flags leaked-password protection as disabled.
 - Final end-to-end testing must follow completion of all remaining phases. Student access remains closed.
+
+## Attendance checkpoint
+- Attendance saves retain five canonical statuses, unique semester/subject/date/session and one attendance per student/session. Rollback-only database tests passed all five statuses, duplicate sessions/pending requests, approve/reject, safe reversal history, stale approval and stale reversal (including status changed away and back).
+- Offline sync now calls guarded RPC with expected session/data/revision. Rollback-only tests passed new-session saves, duplicate rejection, current baseline, stale attendance and stale presentation rejection. Older existing-session drafts without revision remain retained for manual review instead of overwriting records.
+- Correction History shows request/review date and time (Moscow), reason, decision and reversal linkage. Only recent eligible approvals expose undo. No student access opened.
+- Browser, actual disconnect/reconnect, full admin action history and independent backup remain pending. Google Sheets sync must be verified with real authorized report data; no fabricated rows sent.
+
+- Verified all five private report files exist; existing hourly report automation was paused. Updated its instructions for all five statuses, semester-3 scoping, eligible denominator, and correction/undo idempotency; left paused as found. Live report read/write verification and resume remain pending.
+- Student preview calculation tests passed: P+L+A+E+M = 67%; P+L = 100%; A = 0%; excluded-only/empty = not recorded. Existing 17 students, 1 session, 17 attendance, 0 presentation and 0 correction records remain; no test sessions persisted.

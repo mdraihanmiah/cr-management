@@ -221,10 +221,10 @@
     if(!Array.isArray(sessions)||sessions.length>1)throw Error('Unexpected duplicate session. Review on the server.');
     const id=sessions[0]?.id||null, data=blankRows(roster);
     if(id) {
-      const [attendance,presentations]=await Promise.all([request('/rest/v1/attendance?select=student_id,status&session_id=eq.'+id),request('/rest/v1/presentations?select=student_id,topic&session_id=eq.'+id+'&order=id')]);
+      const [attendance,presentations]=await Promise.all([request('/rest/v1/attendance?select=student_id,status,revision&session_id=eq.'+id),request('/rest/v1/presentations?select=student_id,topic&session_id=eq.'+id+'&order=id')]);
       if(!Array.isArray(attendance)||!Array.isArray(presentations))throw Error('Incomplete session response.');
       const map=new Map(data.map(r=>[r.id,r])), seen=new Set();
-      for(const a of attendance){if(!map.has(a.student_id)||seen.has(a.student_id)||!validStatus(a.status))throw Error('Stored attendance is inconsistent.');seen.add(a.student_id);map.get(a.student_id).status=a.status;}
+      for(const a of attendance){if(!map.has(a.student_id)||seen.has(a.student_id)||!validStatus(a.status))throw Error('Stored attendance is inconsistent.');seen.add(a.student_id);map.get(a.student_id).status=a.status;map.get(a.student_id).revision=a.revision;}
       for(const p of presentations){if(!map.has(p.student_id)||typeof p.topic!=='string')throw Error('Stored presentation is inconsistent.');map.get(p.student_id).topics.push(p.topic);}
     }
     return {known:true,id,rows:data};
@@ -295,7 +295,7 @@
     if(d.base.known) {
       if(d.base.id!==current.id||!sameData(current.rows,d.base.rows,d.mode))throw Error('Conflict: the saved session changed. Local draft retained; review manually.');
     }else if(current.id)throw Error('Conflict: a session already exists on the server. Local draft retained; review manually.');
-    const id=await request('/rest/v1/rpc/save_cr_session',{method:'POST',body:JSON.stringify({p_subject:d.sel.subject,p_date:d.sel.date,p_number:d.sel.number,p_mode:d.mode,p_rows:d.rows})});
+    const id=await request('/rest/v1/rpc/save_cr_session_guarded',{method:'POST',body:JSON.stringify({p_subject:d.sel.subject,p_date:d.sel.date,p_number:d.sel.number,p_mode:d.mode,p_rows:d.rows,p_expected_session:d.base.id||null,p_expected_rows:d.base.rows})});
     if(typeof id!=='string'||!id)throw Error('Save not confirmed. Draft retained.');
     const saved=await remote(d.sel,liveRoster);
     if(saved.id!==id||!sameData(saved.rows,d.rows,d.mode))throw Error('Server verification did not match. Draft retained.');

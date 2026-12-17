@@ -1,5 +1,5 @@
 /* Only public, immutable application-shell assets. Never cache API/auth requests. */
-const CACHE = 'cr251623-shell-v14';
+const CACHE = 'cr251623-shell-v15';
 const ROOT = new URL('./', self.location.href);
 const FILES = ['index.html','i18n.js','offline.js','resources.js','student-preview.js','support.js','professors.js','corrections.js','private-setup.js','manifest.webmanifest','icon.svg'];
 const ALLOWED = new Set(FILES.map(f=>new URL(f,ROOT).href));

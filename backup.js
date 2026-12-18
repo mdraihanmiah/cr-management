@@ -4,7 +4,8 @@ const CRBackup=(()=>{
  const limit=50*1024*1024, encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
  const magic=encoder.encode('CRBACK01');
  function validate(data){
-  if(data?.format!=='cr-workspace-db-v1'||data.group!=='251-623'||!Number.isFinite(Date.parse(data.created_at))||!data.tables||Object.keys(data.tables).length!==tables.length||!tables.every(t=>Array.isArray(data.tables[t])&&data.tables[t].every(r=>r&&typeof r==='object'&&!Array.isArray(r))))throw Error('Invalid or unsupported backup.');
+  const expected=data?.format==='cr-workspace-db-v2'?[...tables,'cr_admin_activity']:tables;
+  if(!['cr-workspace-db-v1','cr-workspace-db-v2'].includes(data?.format)||data.group!=='251-623'||!Number.isFinite(Date.parse(data.created_at))||!data.tables||Object.keys(data.tables).length!==expected.length||!expected.every(t=>Array.isArray(data.tables[t])&&data.tables[t].every(r=>r&&typeof r==='object'&&!Array.isArray(r))))throw Error('Invalid or unsupported backup.');
   return data;
  }
  async function key(password,salt){

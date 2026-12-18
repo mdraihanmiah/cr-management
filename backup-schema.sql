@@ -2,7 +2,7 @@ create or replace function public.cr_export_backup()
 returns jsonb language plpgsql stable security invoker set search_path = '' as $$
 begin
  if auth.uid() is distinct from '7044bf9a-3a1f-4818-928d-126b8a893a6d'::uuid then raise exception 'Owner access required' using errcode='42501'; end if;
- return jsonb_build_object('format','cr-workspace-db-v2','group','251-623','created_at',statement_timestamp(),'tables',jsonb_build_object('students',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.students t),
+ return jsonb_build_object('format','cr-workspace-db-v3','group','251-623','created_at',statement_timestamp(),'tables',jsonb_build_object('students',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.students t),
 'subjects',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.subjects t),
 'sessions',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.sessions t),
 'attendance',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.attendance t),
@@ -21,7 +21,7 @@ begin
 'cr_professor_subjects',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.cr_professor_subjects t),
 'cr_attendance_corrections',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.cr_attendance_corrections t),
 'cr_student_access',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.cr_student_access t),
-'cr_presentation_requirements',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.cr_presentation_requirements t), 'cr_admin_activity',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.cr_admin_activity t)));
+'cr_presentation_requirements',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.cr_presentation_requirements t), 'cr_admin_activity',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.cr_admin_activity t), 'cr_presentation_groups',(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.cr_presentation_groups t)));
 end; $$;
 revoke all on function public.cr_export_backup() from public, anon, authenticated;
 grant execute on function public.cr_export_backup() to authenticated;

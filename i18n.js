@@ -2,6 +2,22 @@
 (()=>{
  'use strict';
  const catalog={
+"Data Quality Review · Semester 3":"Проверка качества данных · Семестр 3",
+"Checks saved records only. Missing marks are not absences, and unconfigured presentation requirements are not zero.":"Проверяются только сохранённые записи. Отсутствие отметки не означает пропуск, а незаданные требования к презентациям не равны нулю.",
+"Run data quality check":"Проверить качество данных",
+"Sign in online to check data quality.":"Войдите онлайн для проверки данных.",
+"Checking saved records…":"Проверка сохранённых записей…",
+"Data quality check not confirmed.":"Проверка качества данных не подтверждена.",
+"Group presentations":"Групповые презентации",
+"Group record mismatches":"Несоответствия групповых записей",
+"Unassigned attendance records":"Отметки без привязки к студенту семестра",
+"Unassigned presentation records":"Презентации без привязки к студенту семестра",
+"Classes with unrecorded attendance":"Занятия с отсутствующими отметками",
+"No missing marks in saved classes.":"В сохранённых занятиях нет пропущенных отметок.",
+"unrecorded marks":"незаписанных отметок",
+"Presentation requirements not configured":"Не заданы требования к презентациям",
+"All tracked subject requirements configured.":"Требования всех учитываемых предметов заданы.",
+"Data quality check complete. No records changed.":"Проверка завершена. Записи не изменены.",
 "Group Presentation Recording":"Учёт групповых презентаций",
 "Select only confirmed group members. Each member receives one presentation record. Topic is optional. Existing attendance is not changed. Group corrections require separate review.":"Выбирайте только подтверждённых участников группы. Каждому засчитывается одна презентация. Тема необязательна. Посещаемость не меняется. Исправления групповых презентаций требуют отдельной проверки.",
 "Topic (optional)":"Тема (необязательно)",

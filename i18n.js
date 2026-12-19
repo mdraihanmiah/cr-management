@@ -2,6 +2,9 @@
 (()=>{
  'use strict';
  const catalog={
+"Smart Late Submission Manager":"Управление поздними сдачами",
+"Private admin tools. Existing totals remain counted. Upload a PDF in Study Materials first, if needed.":"Частные инструменты старосты. Прежние итоги сохраняются. При необходимости сначала загрузите PDF в учебные материалы.",
+"Load late submissions":"Загрузить поздние сдачи",
 "Recover missing classes from backup":"Восстановить отсутствующие занятия из копии",
 "Only complete missing semester-3 classes are restored. Existing classes, access settings, audit history, and other tables are never overwritten. Download a current backup first.":"Восстанавливаются только отсутствующие занятия семестра 3. Существующие занятия, доступ, история и другие таблицы не перезаписываются. Сначала скачайте актуальную копию.",
 "Encrypted backup file":"Зашифрованный файл копии",

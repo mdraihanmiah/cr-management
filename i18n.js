@@ -2,6 +2,11 @@
 (()=>{
  'use strict';
  const catalog={
+"Student Performance Dashboard":"Успеваемость студента",
+"Group 251-623 · Semester 3 · Private admin preview":"Группа 251-623 · Семестр 3 · Закрытый предпросмотр",
+"Select student":"Выберите студента",
+"Search students":"Поиск студентов",
+"Admin Panel":"Панель старосты",
 "Smart Late Submission Manager":"Управление поздними сдачами",
 "Private admin tools. Existing totals remain counted. Upload a PDF in Study Materials first, if needed.":"Частные инструменты старосты. Прежние итоги сохраняются. При необходимости сначала загрузите PDF в учебные материалы.",
 "Load late submissions":"Загрузить поздние сдачи",
@@ -716,3 +721,4 @@
  }
  sel.addEventListener('change',()=>setLanguage(sel.value));setLanguage(lang);
 })();
+

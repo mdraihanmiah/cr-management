@@ -24,44 +24,61 @@
  }
  async function loadAcademicReport(c){
    const f='&student_id=eq.'+encodeURIComponent(c.student);
-   const [data,requirements,corrections,tasks,submissions]=await Promise.all([
+   const [data,requirements,corrections,tasks,submissions,supplements,combined]=await Promise.all([
      records(c),readAll('/rest/v1/cr_presentation_requirements?select=subject_id,required_count,due_on&semester_no=eq.3&order=subject_id'),
      readAll('/rest/v1/cr_attendance_corrections?select=*&semester_no=eq.3'+f+'&order=created_at.desc,id'),
      readAll('/rest/v1/cr_tasks?select=id,title,subject_name,due_on&semester_no=eq.3&order=due_on.asc.nullslast,id'),
-     readAll('/rest/v1/cr_task_submissions?select=task_id,student_id,decision,created_at&semester_no=eq.3'+f+'&order=created_at.desc,id')
+     readAll('/rest/v1/cr_task_submissions?select=task_id,student_id,decision,created_at&semester_no=eq.3'+f+'&order=created_at.desc,id'),
+     readAll('/rest/v1/cr_presentation_supplements?select=student_id,subject_id,presented_undated,submitted_later,approved_later,rejected_later&semester_no=eq.3'+f+'&order=subject_id'),
+     readAll('/rest/v1/cr_combined_presentation_totals?select=student_id,teacher,confirmed_count,required_count&semester_no=eq.3'+f+'&order=teacher')
    ]);
    if(!valid(c))return null;
    const student=reportRoster.find(x=>x.id===c.student);
-   return {data,report:crAcademicReport.build({student,subjects:reportSubjects,sessions:data.sessions,attendance:data.attendance,presentations:data.presentations,requirements,corrections,tasks,submissions,asOf:moscowDay()})};
+   return {data,combined,report:crAcademicReport.build({student,subjects:reportSubjects,sessions:data.sessions,attendance:data.attendance,presentations:data.presentations,requirements,corrections,tasks,submissions,supplements,combined,asOf:moscowDay()})};
  }
  const percent=n=>crT(crAcademicReport.pct(n));
  const metric=(container,label,value)=>{const box=node('div');box.append(node('strong',crT(String(value))),node('small',crT(label)));container.append(box)};
  const taskCounts=report=>['Pending','Overdue','Awaiting approval','Rejected','Completed'].map(name=>[name,report.tasks.filter(t=>t.state===name).length]);
+ const tr=(en,ru)=>crLocale()==='ru-RU'?ru:en;
+ const statusStyle={'Present':['pd-present','✓','#8ce9b8'],'Absent':['pd-absent','×','#f6a4ae'],'Late':['pd-late','◷','#f7c66d'],'Excused':['pd-excused','–','#9bcaff'],'Medical Leave':['pd-medical','+','#c0aff8'],'Not recorded':['','·','#a8bbc7']};
+ const fullDate=date=>{const parts=String(date).split('-');return parts.length===3?parts[2]+'.'+parts[1]:date};
+ const badge=(d,duplicate)=>{const label=d.attendance||'Not recorded',conf=statusStyle[label]||statusStyle['Not recorded'];const x=node('span',fullDate(d.date)+(duplicate?' · '+d.number:'')+' '+conf[1],'pd-badge '+conf[0]);x.title=d.date+' · '+crT('Class')+' '+d.number+' · '+crT(label);x.setAttribute('aria-label',x.title);return x};
+ const pdStat=(label,value,extra)=>{const x=node('div',undefined,'pd-stat');x.append(node('small',label),node('strong',String(value)));if(extra)x.append(node('small',extra));return x};
+ function modernReport(root,report,combined=[]){
+  const total=report.attendance,pres=report.presentation,kpi=node('div',undefined,'pd-overview'),hero=node('div',undefined,'pd-hero'),left=node('div'),ring=node('div',undefined,'pd-ring');
+  left.append(node('h3',tr('Overall Attendance','Общая посещаемость')),node('div',total.percent===null?'—':total.percent+'%','pd-hero-value'),node('small',total.attended+' / '+total.eligible+' '+tr('counted classes','учтённых занятий')));
+  ring.style.setProperty('--pd-percent',(total.percent??0)+'%');ring.append(node('span',total.percent===null?'—':total.percent+'%'));ring.setAttribute('aria-hidden','true');hero.append(left,ring);kpi.append(hero,
+   pdStat(tr('Confirmed by subject','Подтверждено по предметам'),pres.given,tr('Presentations · separately recorded','Презентации · отдельный учёт')),
+   pdStat(tr('Tracked subjects','Предметы на учёте'),pres.totalSubjects,tr('Requirements set: ','Требования заданы: ')+pres.knownSubjects+'/'+pres.totalSubjects));root.append(kpi);
+  if(combined.length){const combine=node('div',undefined,'preview-card');combine.append(node('strong',tr('Combined presentation requirements','Общие требования к презентациям')));for(const r of combined)combine.append(node('p',r.teacher+' · '+r.confirmed_count+' / '+r.required_count));combine.append(node('small',tr('Separate teacher totals; not added to individual subject counts.','Отдельные итоги преподавателя; не прибавляются к предметам.')));root.append(combine);}
+  root.append(node('h3',tr('Subject performance','Успеваемость по предметам'),'pd-section-heading'));
+  const list=node('div',undefined,'resource-list');
+  for(const course of report.courseReports){
+   const detail=node('details',undefined,'pd-course'),summary=node('summary'),title=node('span',undefined,'pd-course-name');
+   title.append(node('span',course.name),node('span','⌄','pd-arrow'));summary.append(title);
+   const meta=node('span',undefined,'pd-course-meta');meta.append(node('span',course.attended+'/'+course.eligible+' · '+tr('Attendance','Посещаемость')),node('strong',course.percent===null?'—':course.percent+'%'));summary.append(meta);
+   const progress=node('span',undefined,'pd-progress'),fill=node('span');fill.style.width=(course.percent??0)+'%';if(course.percent!==null&&course.percent<80)fill.style.background='#f0c277';progress.append(fill);summary.append(progress);
+   const presentation=node('span',undefined,'pd-meta');presentation.textContent=tr('Presentations: ','Презентации: ')+course.given+' / '+(course.required===null?'—':course.required)+(course.awaiting?' · '+course.awaiting+tr(' awaiting review',' на проверке'):'');summary.append(presentation);
+   const dates=node('span',undefined,'pd-badges'),counts=new Map();for(const d of course.classes)counts.set(d.date,(counts.get(d.date)||0)+1);for(const d of course.classes)dates.append(badge(d,counts.get(d.date)>1));if(!course.classes.length)dates.append(node('span',tr('No saved classes','Нет сохранённых занятий'),'pd-meta'));summary.append(dates);detail.append(summary);
+   const history=node('div',undefined,'pd-history');if(course.teacher)history.append(node('small',course.teacher));
+   history.append(node('p',crT('Present ')+course.present+crT(' · Late ')+course.late+crT(' · Absent ')+course.absent+crT(' · Excused ')+course.excused+crT(' · Medical Leave ')+course.medical),node('small',tr('Dated: ','С датой: ')+course.dated+tr(' · Undated: ',' · Без даты: ')+course.undated+tr(' · Approved later: ',' · Одобрено позже: ')+course.approved),node('small',course.required===null?tr('Presentation requirement not set.','Требование не задано.'):course.pending+tr(' presentations pending',' презентаций осталось')+(course.dueOn?' · '+course.dueOn:'')));
+   for(const d of course.classes)history.append(card(d.date+' · '+crT('Class')+' '+d.number,[crT(d.attendance||'Attendance not recorded'),d.topics.length+' '+crT('Presentations')],d.topics.join('; ')));detail.append(history);list.append(detail);
+  }
+  root.append(list);
+  const legend=node('div',undefined,'pd-legend');for(const [label,conf] of Object.entries(statusStyle)){const x=node('span'),dot=node('i');dot.style.color=conf[2];x.append(dot,document.createTextNode(crT(label)));legend.append(x);}root.append(legend);
+  root.append(node('small',tr('Present and Late count as attended. Excused, Medical Leave and unmarked classes are excluded.','Присутствие и опоздание засчитываются. Уважительные причины, больничные и неотмеченные занятия исключены.'),'pd-meta'));
+ }
  async function performance(c){
    const result=await loadAcademicReport(c);if(!result||!valid(c))return;
-   const {data,report}=result,total=report.attendance,pres=report.presentation,kpi=node('div',undefined,'preview-kpis');
-   metric(kpi,crT('Attendance'),percent(total.percent));metric(kpi,crT('Presentations recorded'),pres.given);
-   metric(kpi,crT('Pending presentations (configured subjects)'),pres.knownSubjects?pres.pending:'Not configured');
-   metric(kpi,crT('Completed tasks'),report.tasks.length?report.tasks.filter(t=>t.state==='Completed').length+' / '+report.tasks.length:'No tasks recorded');root.append(kpi);
-   root.append(node('p',crT('Present and Late count as attended. Excused, Medical Leave and missing marks are excluded. Presentation requirements configured for ')+pres.knownSubjects+crT(' of ')+pres.totalSubjects+crT(' tracked subjects.'),'muted'));
-   const downloadCard=node('article',undefined,'preview-card');downloadCard.append(crLabel(node('strong'),'Download My Performance Report'),crLabel(node('p',undefined,'muted'),'Save your own recorded attendance, presentations, tasks and correction history.'));const downloadRow=node('div',undefined,'row');
+   const {data,report,combined}=result;
+   modernReport(root,report,combined);
+   const downloadRow=node('div',undefined,'pd-download');
    const downloadAction=(label,format)=>{const b=button(label,async()=>{if(!valid(c))return;for(const control of downloadRow.querySelectorAll('button'))control.disabled=true;try{await exportReport(c,format)}finally{if(valid(c))for(const control of downloadRow.querySelectorAll('button'))control.disabled=false}});crLabel(b,label);return b};
-   downloadRow.append(downloadAction('Download report (CSV)','csv'),downloadAction('Save as PDF / Print','print'));downloadCard.append(downloadRow);root.append(downloadCard);
-   const list=node('div',undefined,'resource-list');
-   for(const course of report.courseReports){
-     const detail=node('details',undefined,'preview-card');detail.append(node('summary',course.name),node('small',course.teacher));
-     const metrics=node('div',undefined,'preview-kpis');metric(metrics,crT('Attendance'),percent(course.percent));metric(metrics,crT('Presentations'),course.given+' / '+(course.required===null?'—':course.required));detail.append(metrics);
-     detail.append(node('p',crT('Present ')+course.present+crT(' · Late ')+course.late+crT(' · Absent ')+course.absent+crT(' · Excused ')+course.excused+crT(' · Medical Leave ')+course.medical),node('small',crT('Saved classes: ')+course.classes.length+crT(' · Attendance not recorded: ')+course.unrecorded),
-       node('p',course.required===null?'Presentation requirement not set.':course.pending+crT(' presentations pending')+(course.dueOn?crT(' · Due ')+course.dueOn:'')));
-     const history=node('div',undefined,'resource-list');history.append(node('strong',crT('Class history')));
-     if(!course.classes.length)history.append(node('small',crT('No saved class records. This does not mean no classes were held.')));
-     for(const d of course.classes){const item=card(d.date+crT(' · Class ')+d.number,[crT(d.attendance||'Attendance not recorded'),d.topics.length+' presentations'],d.topics.join('; '));history.append(item)}detail.append(history);list.append(detail);
-   }
-   root.append(list);
-   if(!report.courseReports.length)empty(crT('No tracked subjects.'));
+   downloadRow.append(downloadAction('Download report (CSV)','csv'),downloadAction('Save as PDF / Print','print'));root.append(downloadRow);
    if(typeof renderAttendanceCorrection==='function')await renderAttendanceCorrection(root,c,data,()=>valid(c));if(!valid(c))return;
-   const rep=node('details',undefined,'preview-card');rep.append(node('summary',crT('Personal Academic Report')),node('p',report.student.name+' · Group 251-623 · Semester 3'),node('small',crT('Semester 1–2: source records unavailable. No academic results inferred.')),node('small',crT('Saved data as of ')+report.asOf+crT(' · Moscow')),node('p',crT('Attendance ')+percent(total.percent)+' · '+total.attended+' / '+total.eligible+crT(' eligible marks')),node('p',taskCounts(report).map(([k,v])=>k+': '+v).join(' · ')),node('small',crT('Correction requests: ')+report.corrections.length));
-   root.append(rep);say(crT('Saved records only · selected student.'));
+   const rep=node('details',undefined,'preview-card');rep.append(node('summary',crT('Personal Academic Report')),node('p',report.student.name+' · Group 251-623 · Semester 3'),node('small',crT('Semester 1–2: source records unavailable. No academic results inferred.')),node('small',crT('Saved data as of ')+report.asOf+crT(' · Moscow')),node('p',taskCounts(report).map(([k,v])=>crT(k)+': '+v).join(' · ')),node('small',crT('Correction requests: ')+report.corrections.length));root.append(rep);
+   root.append(node('small',tr('Report loaded: ','Отчёт загружен: ')+new Date().toLocaleString(crLocale(),{timeZone:'Europe/Moscow'})+' · '+tr('Moscow','Москва'),'pd-meta'));
+   say(tr('Private preview · student access closed.','Закрытый предпросмотр · доступ студентов закрыт.'));
  }
  function schedule(profiles=[]){
    if(!Array.isArray(scheduleRows)){empty(crT('Schedule is unavailable. Sign in online to load it.'));return;}
@@ -154,10 +171,14 @@
  async function render(){generation++;root.replaceChildren();say('');for(const b of tabs.querySelectorAll('button'))b.classList.toggle('active',b.dataset.preview===view);
    if(!authOk()){say(crT('Connect and sign in online to preview student data.'));return;}if(!select.value){empty(crT('Choose a student to preview.'));return;}const c=context();try{if(view==='performance'){say(crT('Loading selected student records…'));await performance(c);}else if(view==='tasks'){say(crT('Loading tasks…'));await tasks(c);if(valid(c)){const lib=node('details',undefined,'preview-card');lib.append(node('summary',crT('Study Materials Library')));root.append(lib);await materials(c,lib);}}else if(view==='schedule'){let profiles=[];try{profiles=await loadProfessorDirectory()}catch(e){if(valid(c))say(crT('Professor profiles unavailable.'))}if(!valid(c))return;schedule(profiles);const info=node('details',undefined,'preview-card');info.id='professorDirectory';info.append(node('summary',crT('My Subjects & Teachers')));if(profiles.length)renderProfessorDirectory(info,profiles);else teachers(info);root.append(info);}else if(view==='notices'){say(crT('Loading ready notices…'));await notices(c);}else more(c);if(valid(c)&&typeof renderContextSupport==='function')await renderContextSupport(root,c,view,()=>valid(c));}catch(e){if(valid(c))say(e.message);}
  }
- $('quickStudentPreview').onclick=()=>showTab('StudentPreview');tabs.onclick=e=>{const v=e.target.dataset.preview;if(v){view=v;render();}};select.onchange=()=>{reportCache=null;render()};
- window.openStudentPreview=()=>{const prior=select.value;select.replaceChildren(new Option(crT('Choose student'),''),...reportRoster.map(s=>new Option(s.name,s.id)));if(reportRoster.some(s=>s.id===prior))select.value=prior;reportCache=null;render();};
- window.clearStudentPreview=()=>{clearPrint();generation++;reportCache=null;view='performance';select.replaceChildren();root.replaceChildren();say('');};
- $('previewRefresh').onclick=()=>render();
- window.addEventListener('offline',()=>{clearPrint();if(!$('studentPreview').hidden){generation++;reportCache=null;root.replaceChildren();say(crT('Connect and sign in online to preview student data.'));}});
+ const picker=$('pdPicker'),search=$('pdSearch'),studentList=$('pdStudents'),selectedLabel=$('pdSelected');
+ function repaintPicker(){studentList.replaceChildren();if(!authOk()||$('studentPreview').hidden)return;const q=search.value.trim().toLocaleLowerCase();const people=reportRoster.filter(x=>x.name.toLocaleLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name));selectedLabel.textContent=reportRoster.find(x=>x.id===select.value)?.name||tr('Select student','Выберите студента');for(const x of people){const b=button('',()=>{select.value=x.id;picker.open=false;search.value='';repaintPicker();render()});b.className='pd-student-option';b.setAttribute('aria-pressed',String(x.id===select.value));const initials=x.name.trim().split(/\s+/).slice(0,2).map(p=>p[0]||'').join('').toLocaleUpperCase();b.append(node('span',initials,'pd-avatar'),node('span',x.name),node('span','›','pd-arrow'));studentList.append(b);}if(!people.length)studentList.append(node('p',tr('No matching students','Студенты не найдены'),'pd-meta'));}
+ search.addEventListener('input',repaintPicker);
+ $('pdBack').onclick=()=>showTab('Home');
+ $('quickStudentPreview').onclick=()=>showTab('StudentPreview');tabs.onclick=e=>{const v=e.target.closest('button')?.dataset.preview;if(v){view=v;render();}};select.onchange=()=>{reportCache=null;repaintPicker();render()};
+ window.openStudentPreview=()=>{if(authOk()&&new URLSearchParams(location.search).get('view')==='student-preview')document.body.classList.add('pd-mini-mode');const prior=select.value;select.replaceChildren(new Option(crT('Choose student'),''),...reportRoster.map(s=>new Option(s.name,s.id)));if(reportRoster.some(s=>s.id===prior))select.value=prior;search.value='';picker.open=!select.value;repaintPicker();reportCache=null;render();};
+ window.clearStudentPreview=()=>{document.body.classList.remove('pd-mini-mode');clearPrint();generation++;reportCache=null;view='performance';select.replaceChildren();studentList.replaceChildren();search.value='';selectedLabel.textContent=tr('Select student','Выберите студента');picker.open=false;root.replaceChildren();say('');};
+ $('previewRefresh').onclick=()=>{repaintPicker();render()};
+ document.addEventListener('cr-language-change',()=>{if(!$('studentPreview').hidden&&authOk()){repaintPicker();render();}});
+ window.addEventListener('offline',()=>{clearPrint();if(!$('studentPreview').hidden){generation++;reportCache=null;studentList.replaceChildren();select.replaceChildren();search.value='';selectedLabel.textContent=tr('Select student','Выберите студента');root.replaceChildren();say(crT('Connect and sign in online to preview student data.'));}});
 })();
-

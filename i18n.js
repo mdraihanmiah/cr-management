@@ -2,6 +2,10 @@
 (()=>{
  'use strict';
  const catalog={
+"Connect online and open a fresh Telegram link.":"Подключитесь к интернету и откройте новую ссылку из Telegram.",
+"Signing in with Telegram…":"Вход через Telegram…",
+"Signed in with Telegram. Online-only mode; use your private password to unlock encrypted offline drafts.":"Вход через Telegram. Только онлайн; для доступа к зашифрованным черновикам используйте личный пароль.",
+"Telegram link expired or unavailable. Open a fresh link from the bot or use private login.":"Ссылка Telegram истекла или недоступна. Откройте новую ссылку из бота или войдите с паролем.",
 "Student Performance Dashboard":"Успеваемость студента",
 "Group 251-623 · Semester 3 · Private admin preview":"Группа 251-623 · Семестр 3 · Закрытый предпросмотр",
 "Select student":"Выберите студента",
@@ -721,4 +725,5 @@
  }
  sel.addEventListener('change',()=>setLanguage(sel.value));setLanguage(lang);
 })();
+
 

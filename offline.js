@@ -145,6 +145,9 @@
   };
   async function signIn(email,password) {
     const auth=await request('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});
+    return loadOnlineProfile(auth);
+  }
+  async function loadOnlineProfile(auth) {
     if(!auth?.access_token||!auth?.user?.id) throw Error(crT('Online sign-in was not confirmed.'));
     token=auth.access_token;
     try {
@@ -197,6 +200,23 @@
     }catch(err){token='';activeEmail='';resetVault();message(notice,err.message);}
     finally{$('password').value='';button.disabled=false;}
   };
+  // The fragment is removed before any network call. No credentials or ticket are persisted.
+  async function telegramLogin(){
+    const params=new URLSearchParams(location.hash.slice(1));
+    const ticket=params.get('cr-login');
+    if(!ticket||! /^[0-9a-f]{64}$/.test(ticket))return;
+    params.delete('cr-login');history.replaceState(null,'',location.pathname+location.search+(params.size?'#'+params.toString():''));
+    if(navigator.onLine===false)return message(notice,crT('Connect online and open a fresh Telegram link.'));
+    const button=$('loginForm').querySelector('button');button.disabled=true;message(notice,crT('Signing in with Telegram…'));resetVault();persistenceWarning='';token='';
+    try{
+      const auth=await request('/functions/v1/cr-telegram-login',{method:'POST',body:JSON.stringify({ticket})});
+      const profile=await loadOnlineProfile(auth);
+      activeEmail='';enter(profile);
+      message(notice,crT('Signed in with Telegram. Online-only mode; use your private password to unlock encrypted offline drafts.'));
+    }catch{token='';activeEmail='';resetVault();message(notice,crT('Telegram link expired or unavailable. Open a fresh link from the bot or use private login.'));}
+    finally{button.disabled=false;}
+  }
+  window.addEventListener('load',telegramLogin,{once:true});
   reconnectForm.onsubmit=async e=>{
     e.preventDefault();if(busy||syncing)return;
     const password=$('reconnectPassword').value;lock(true);
@@ -345,4 +365,5 @@
     navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(()=>navigator.serviceWorker.ready).then(()=>{shellReady=true;updateUi();}).catch(()=>{shellReady=false;persistenceWarning='Offline app could not be cached. Open it again while online.';updateUi();});
   }else{persistenceWarning='This browser cannot install the offline app.';updateUi();}
 })();
+
 

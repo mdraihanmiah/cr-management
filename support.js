@@ -32,7 +32,7 @@
    try{await refreshHistory()}catch(e){if(valid())status.textContent=crT('Support history unavailable. ')+e.message}
  };
  let gen=0;const status=$('supportStatus'),list=$('supportList'),filter=$('supportFilter');
- window.clearSupportInbox=()=>{gen++;list.replaceChildren();status.textContent=''};
+ window.clearSupportInbox=()=>{gen++;clearHub();list.replaceChildren();status.textContent=''};
  window.openSupportInbox=async()=>{
    const n=++gen,auth=token;list.replaceChildren();status.textContent='';
    const valid=()=>gen===n&&!!token&&auth===token&&online()&&!$('supportInbox').hidden;
@@ -70,6 +70,45 @@
      }
    }catch(e){if(valid())status.textContent=crT('Inbox unavailable: ')+e.message}
  };
+ const hub=el('details',undefined,'preview-card'),area=el('div'),L=(a,b)=>document.documentElement.lang==='ru'?b:a;
+ hub.append(el('summary',L('Student submissions & notice receipts','Работы студентов и прочтение объявлений')),area);$('supportInbox').append(hub);
+ let cycle=0;
+ const clearHub=()=>{cycle++;area.replaceChildren();hub.open=false};
+ hub.ontoggle=()=>{if(hub.open)review();else clearHub()};
+ async function review(){
+  const rev=++cycle,auth=token,ok=()=>online()&&token===auth&&rev===cycle&&hub.open&&!$('supportInbox').hidden;
+  area.replaceChildren();if(!ok())return;
+  const note=el('p',L('Loading…','Загрузка…'));area.append(note);
+  try{
+   const [tasks,work,notices,reads]=await Promise.all(['cr_tasks?semester_no=eq.3&order=created_at.desc,id','cr_task_submissions?semester_no=eq.3&order=created_at.desc,id','cr_announcements?semester_no=eq.3&state=eq.ready&order=created_at.desc,id','cr_notice_reads?select=*&order=notice_id,student_id'].map(p=>readAll('/rest/v1/'+p)));
+   if(!ok())return;note.textContent='';
+   const name=id=>reportRoster.find(r=>r.id===id)?.name||'—';
+   function action(parent,label,fn){const b=button(label,async()=>{if(!ok()||b.disabled)return;b.disabled=true;try{await fn();if(ok())await review()}catch(e){if(ok())note.textContent=e.message}finally{b.disabled=false}});parent.append(b)}
+   const form=el('details');form.append(el('summary',L('Create task','Создать задание')));
+   const subject=el('select');for(const s of reportSubjects)subject.append(new Option(s.name,s.name));form.append(subject);
+   const kind=el('select');for(const s of ['Assignment','Homework','Presentation','Project','Exam','Other'])kind.append(new Option(crT(s),s));form.append(kind);
+   function field(label,type){const x=el('input');x.type=type;x.placeholder=label;const l=el('label',label);l.append(x);form.append(l);return x}
+   const title=field(L('Title','Название'),'text'),due=field(L('Deadline','Срок'),'date'),instructions=el('textarea');instructions.placeholder=L('Instructions','Инструкции');form.append(instructions);area.append(form);
+   action(form,L('Create','Создать'),async()=>{if(!title.value.trim()||!subject.value)throw Error(L('Enter title and subject','Введите название и предмет'));if(!confirm(subject.value+' · '+title.value+'?'))throw Error(crT('Cancelled'));await post('cr_tasks',{semester_no:3,subject_name:subject.value,title:title.value.trim(),due_on:due.value||null,instructions:instructions.value,kind:kind.value})});
+   for(const t of tasks){
+    const c=el('article',undefined,'preview-card');c.append(el('strong',t.title+' · '+t.subject_name),el('small',t.due_on||'—'));area.append(c);
+    for(const w of work.filter(x=>x.task_id===t.id)){
+     const x=el('div');c.append(x);x.append(el('p',name(w.student_id)+' · '+w.submitted_on+' · '+crT(w.decision)),el('p',[w.topic,w.note].filter(Boolean).join(' · ')));
+     if(w.attachment_path)x.append(button('PDF ↓',async()=>{if(!ok())return;try{
+      const f=await fetch(base+'/storage/v1/object/authenticated/cr-study-materials/'+w.attachment_path.split('/').map(encodeURIComponent).join('/'),{headers:{apikey:key,Authorization:'Bearer '+auth},cache:'no-store'});
+      if(!f.ok)throw Error('PDF');const file=await f.blob();if(!ok())return;const a=el('a');a.download='submission.pdf';a.href=URL.createObjectURL(file);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+     }catch{if(ok())note.textContent=L('Download failed','Ошибка загрузки')}}));
+     if(w.decision!=='Pending')continue;
+     const late=w.deadline_on&&w.submitted_on>w.deadline_on;
+     for(const [label,decision,flag] of [[L('Approve','Принять'),'Approved',false],...(late?[[L('Approve as late','Принять с опозданием'),'Approved',true]]:[]),[L('Reject · allow resubmission','Отклонить · разрешить пересдачу'),'Rejected',null]]){
+      action(x,label,async()=>{if(!confirm(name(w.student_id)+' · '+t.title+' · '+label+'?'))throw Error(crT('Cancelled'));await post('cr_task_submissions',{decision,late_label:flag,decided_at:new Date().toISOString()},'?id=eq.'+w.id+'&decision=eq.Pending&created_at=eq.'+encodeURIComponent(w.created_at))})
+     }
+    }
+   }
+   for(const n of notices){const seen=reads.filter(r=>r.notice_id===n.id&&Date.parse(r.notice_version)===Date.parse(n.updated_at));area.append(el('p',n.title+' · '+L('Read','Прочитано')+' '+seen.length+' · '+seen.map(r=>name(r.student_id)).join(', ')))}
+   action(area,crT('Refresh'),async()=>{});
+  }catch(e){if(ok())note.textContent=e.message}
+ }
  $('quickSupport').onclick=()=>showTab('Support');$('supportRefresh').onclick=()=>openSupportInbox();filter.onchange=()=>openSupportInbox();
  window.addEventListener('offline',()=>{clearSupportInbox();status.textContent=crT('Connect online to access the inbox.')});
 })();

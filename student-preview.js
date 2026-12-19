@@ -155,15 +155,28 @@
    if(format==='pdf'){
      const report=displayedReport||(await loadAcademicReport(c))?.report;if(!report||!valid(c))return;
      const lang=crLocale()==='ru-RU'?'ru':'en';
-     const telegram=new URLSearchParams(location.search).get('auth')==='telegram'||new URLSearchParams(location.hash.slice(1)).has('tgWebAppVersion');
+     const telegram=new URLSearchParams(location.search).get('auth')==='telegram'||new URLSearchParams(location.hash.slice(1)).has('tgWebAppVersion')||!!(window.Telegram?.WebApp?.initData);
      if(!telegram){await crReportPDF.save(report,lang);return}
-     say(tr('Preparing PDF…','Подготовка PDF…'));
+     let note=downloadRow?.nextElementSibling?.classList.contains('pd-pdf-status')?downloadRow.nextElementSibling:null;if(!note&&downloadRow){note=node('small',undefined,'pd-pdf-status');downloadRow.after(note);}
+     const notify=(en,ru)=>{if(valid(c)){const message=tr(en,ru);if(note)note.textContent=message;say(message);}};
+     notify('Preparing PDF…','Подготовка PDF…');
+     const bytes=crReportPDF.create(report,lang);
+     const api=window.Telegram?.WebApp;
+     const native=typeof api?.downloadFile==='function'&&api.isVersionAtLeast?.('8.0');
+     const send=async mode=>{const response=await fetch(base+'/functions/v1/cr-admin-pdf-send'+(mode==='download'?'?mode=download':''),{method:'POST',headers:{apikey:key,Authorization:'Bearer '+c.auth,'Content-Type':'application/pdf'},body:bytes,cache:'no-store',signal:AbortSignal.timeout(25000)});const result=await response.json();if(!response.ok)throw Error('PDF delivery failed');return result;};
      try{
-       const bytes=crReportPDF.create(report,lang);
-       const response=await fetch(base+'/functions/v1/cr-admin-pdf-send',{method:'POST',headers:{apikey:key,Authorization:'Bearer '+c.auth,'Content-Type':'application/pdf'},body:bytes,cache:'no-store',signal:AbortSignal.timeout(20000)});
-       const result=await response.json();if(!response.ok||result.sent!==true)throw Error('delivery failed');
-       if(valid(c))say(tr('PDF sent to your private Telegram chat. Close the Mini App to download it.','PDF отправлен в ваш личный чат Telegram. Закройте мини-приложение, чтобы скачать файл.'));
-     }catch(e){if(!valid(c))return;say(tr('Telegram delivery failed. Tap Download PDF directly to save the file.','Не удалось отправить PDF. Нажмите «Скачать PDF напрямую».'));if(downloadRow&&!downloadRow.querySelector('.pd-pdf-direct')){const direct=button(tr('Download PDF directly','Скачать PDF напрямую'),async()=>{if(!valid(c))return;try{await crReportPDF.save(report,lang)}catch(e){if(valid(c)&&e.name!=='AbortError')say(tr('Could not download PDF. Please reopen the Mini App and try again.','Не удалось скачать PDF. Откройте мини-приложение снова.'));}});direct.className='pd-pdf-direct';downloadRow.append(direct);}}
+       if(native){
+         const result=await send('download');if(!valid(c))return;
+         const url=new URL(result.url);if(url.origin!==new URL(base).origin||url.pathname!=='/functions/v1/cr-admin-pdf-send'||!url.searchParams.has('download'))throw Error('Invalid PDF link');
+         api.downloadFile({url:url.href,file_name:'semester-3-personal-report.pdf'},accepted=>{if(accepted)notify('Download accepted by Telegram.','Загрузка подтверждена Telegram.');else notify('Download cancelled. Tap Download PDF to try again.','Загрузка отменена. Повторите попытку.');});
+         return;
+       }
+       const result=await send('chat');if(result.sent!==true)throw Error('delivery failed');notify('PDF sent to your private Telegram chat.','PDF отправлен в ваш личный чат Telegram.');
+     }catch(e){
+       if(!valid(c))return;
+       notify('Download failed. You can send the PDF to your private Telegram chat.','Загрузка не удалась. Можно отправить PDF в личный чат Telegram.');
+       if(downloadRow&&!downloadRow.querySelector('.pd-pdf-direct')){const direct=button(tr('Send PDF to chat','Отправить PDF в чат'),async()=>{if(!valid(c)||direct.disabled)return;direct.disabled=true;try{const result=await send('chat');if(!result.sent)throw Error('send');notify('PDF sent to your private Telegram chat.','PDF отправлен в ваш личный чат Telegram.');}catch{notify('PDF delivery failed. Reopen the Mini App and try again.','Не удалось отправить PDF. Откройте мини-приложение снова.');}finally{direct.disabled=false;}});direct.className='pd-pdf-direct';downloadRow.append(direct);}
+     }
      return;
    }
    const result=await loadAcademicReport(c);if(!result||!valid(c))return;

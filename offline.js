@@ -203,20 +203,27 @@
   // The fragment is removed before any network call. No credentials or ticket are persisted.
   async function telegramLogin(){
     const params=new URLSearchParams(location.hash.slice(1));
-    const ticket=params.get('cr-login');
-    if(!ticket||! /^[0-9a-f]{64}$/.test(ticket))return;
-    params.delete('cr-login');history.replaceState(null,'',location.pathname+location.search+(params.size?'#'+params.toString():''));
+    const ticket=params.get('cr-login'),initData=params.get('tgWebAppData');
+    const launch=new URLSearchParams(location.search).get('auth');
+    const validTicket=typeof ticket==='string'&&/^[0-9a-f]{64}$/.test(ticket);
+    if(!initData&&!validTicket){
+      if(launch==='telegram'||launch==='link')message(notice,crT('Telegram link expired or unavailable. Open a fresh link from the bot or use private login.'));
+      return;
+    }
+    // Never use a copied browser ticket as a fallback for an invalid signed identity.
+    params.delete('cr-login');params.delete('tgWebAppData');
+    history.replaceState(null,'',location.pathname+location.search+(params.size?'#'+params.toString():''));
     if(navigator.onLine===false)return message(notice,crT('Connect online and open a fresh Telegram link.'));
     const button=$('loginForm').querySelector('button');button.disabled=true;message(notice,crT('Signing in with Telegram…'));resetVault();persistenceWarning='';token='';
     try{
-      const auth=await request('/functions/v1/cr-telegram-login',{method:'POST',body:JSON.stringify({ticket})});
+      const auth=await request('/functions/v1/cr-telegram-login',{method:'POST',body:JSON.stringify(initData?{initData}:{ticket})});
       const profile=await loadOnlineProfile(auth);
       activeEmail='';enter(profile);
       message(notice,crT('Signed in with Telegram. Online-only mode; use your private password to unlock encrypted offline drafts.'));
     }catch{token='';activeEmail='';resetVault();message(notice,crT('Telegram link expired or unavailable. Open a fresh link from the bot or use private login.'));}
     finally{button.disabled=false;}
   }
-  window.addEventListener('load',telegramLogin,{once:true});
+  if(document.readyState==='complete')queueMicrotask(telegramLogin);else window.addEventListener('load',telegramLogin,{once:true});
   reconnectForm.onsubmit=async e=>{
     e.preventDefault();if(busy||syncing)return;
     const password=$('reconnectPassword').value;lock(true);

@@ -74,7 +74,7 @@
    modernReport(root,report,combined);
    const downloadRow=node('div',undefined,'pd-download');
    const downloadAction=(label,format)=>{const b=button(label,async()=>{if(!valid(c))return;for(const control of downloadRow.querySelectorAll('button'))control.disabled=true;try{await exportReport(c,format,report,downloadRow)}finally{if(valid(c))for(const control of downloadRow.querySelectorAll('button'))control.disabled=false}});crLabel(b,label);return b};
-   downloadRow.append(downloadAction('Download report (CSV)','csv'),downloadAction('Download PDF','pdf'));root.append(downloadRow);
+   downloadRow.append(downloadAction('Download report (CSV)','csv'),downloadAction('Download PDF','pdf'));if(window.Telegram?.WebApp?.initData||new URLSearchParams(location.search).get('auth')==='telegram'||new URLSearchParams(location.hash.slice(1)).has('tgWebAppVersion')){const direct=downloadAction(tr('Send PDF to chat','Отправить PDF в чат'),'pdf-chat');direct.className='pd-pdf-direct';downloadRow.append(direct)}root.append(downloadRow);
    if(typeof renderAttendanceCorrection==='function')await renderAttendanceCorrection(root,c,data,()=>valid(c));if(!valid(c))return;
    const rep=node('details',undefined,'preview-card');rep.append(node('summary',crT('Personal Academic Report')),node('p',report.student.name+' · Group 251-623 · Semester 3'),node('small',crT('Semester 1–2: source records unavailable. No academic results inferred.')),node('small',crT('Saved data as of ')+report.asOf+crT(' · Moscow')),node('p',taskCounts(report).map(([k,v])=>crT(k)+': '+v).join(' · ')),node('small',crT('Correction requests: ')+report.corrections.length));root.append(rep);
    root.append(node('small',tr('Report loaded: ','Отчёт загружен: ')+new Date().toLocaleString(crLocale(),{timeZone:'Europe/Moscow'})+' · '+tr('Moscow','Москва'),'pd-meta'));
@@ -152,11 +152,11 @@
  }
  async function exportReport(c,format='csv',displayedReport=null,downloadRow=null){try{
    if(!valid(c))return;
-   if(format==='pdf'){
+   if(format==='pdf'||format==='pdf-chat'){
      const report=displayedReport||(await loadAcademicReport(c))?.report;if(!report||!valid(c))return;
      const lang=crLocale()==='ru-RU'?'ru':'en';
      const telegram=new URLSearchParams(location.search).get('auth')==='telegram'||new URLSearchParams(location.hash.slice(1)).has('tgWebAppVersion')||!!(window.Telegram?.WebApp?.initData);
-     if(!telegram){await crReportPDF.save(report,lang);return}
+     if(!telegram||(!window.Telegram?.WebApp?.isVersionAtLeast?.('8.0')&&format==='pdf')){await crReportPDF.save(report,lang);return}
      let note=downloadRow?.nextElementSibling?.classList.contains('pd-pdf-status')?downloadRow.nextElementSibling:null;if(!note&&downloadRow){note=node('small',undefined,'pd-pdf-status');downloadRow.after(note);}
      const notify=(en,ru)=>{if(valid(c)){const message=tr(en,ru);if(note)note.textContent=message;say(message);}};
      notify('Preparing PDF…','Подготовка PDF…');
@@ -165,7 +165,7 @@
      const native=typeof api?.downloadFile==='function'&&api.isVersionAtLeast?.('8.0');
      const send=async mode=>{const response=await fetch(base+'/functions/v1/cr-admin-pdf-send'+(mode==='download'?'?mode=download':''),{method:'POST',headers:{apikey:key,Authorization:'Bearer '+c.auth,'Content-Type':'application/pdf'},body:bytes,cache:'no-store',signal:AbortSignal.timeout(25000)});const result=await response.json();if(!response.ok)throw Error('PDF delivery failed');return result;};
      try{
-       if(native){
+       if(native&&format!=='pdf-chat'){
          const result=await send('download');if(!valid(c))return;
          const url=new URL(result.url);if(url.origin!==new URL(base).origin||url.pathname!=='/functions/v1/cr-admin-pdf-send'||!url.searchParams.has('download'))throw Error('Invalid PDF link');
          api.downloadFile({url:url.href,file_name:'semester-3-personal-report.pdf'},accepted=>{if(accepted)notify('Download accepted by Telegram.','Загрузка подтверждена Telegram.');else notify('Download cancelled. Tap Download PDF to try again.','Загрузка отменена. Повторите попытку.');});

@@ -169,7 +169,7 @@
  "Download My Performance Report": "Скачать отчёт об успеваемости",
  "Save your own recorded attendance, presentations, tasks and correction history.": "Сохраните свои записи о посещаемости, презентациях, заданиях и исправлениях.",
  "Download report (CSV)": "Скачать отчёт (CSV)",
- "Save as PDF / Print": "Сохранить PDF / Печать",
+ "Download PDF": "Скачать PDF",
  "Private login": "Закрытый вход",
  "Sign in once online to prepare encrypted offline access on this device.": "Войдите в систему онлайн, чтобы настроить защищённый офлайн-доступ на этом устройстве.",
  "Email": "Электронная почта",

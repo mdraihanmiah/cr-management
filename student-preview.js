@@ -1,4 +1,4 @@
-/* Admin-only read-only student dashboard preview. No student access or sending. */
+/* Admin-only read-only student dashboard preview. PDF delivery is restricted to the owner. */
 (()=>{
  const root=$('previewContent'),status=$('previewStatus'),tabs=$('previewTabs'),select=$('previewStudent');
  const initialTab=new URLSearchParams(location.search).get('tab');
@@ -73,8 +73,8 @@
    const {data,report,combined}=result;
    modernReport(root,report,combined);
    const downloadRow=node('div',undefined,'pd-download');
-   const downloadAction=(label,format)=>{const b=button(label,async()=>{if(!valid(c))return;for(const control of downloadRow.querySelectorAll('button'))control.disabled=true;try{await exportReport(c,format)}finally{if(valid(c))for(const control of downloadRow.querySelectorAll('button'))control.disabled=false}});crLabel(b,label);return b};
-   downloadRow.append(downloadAction('Download report (CSV)','csv'),downloadAction('Save as PDF / Print','print'));root.append(downloadRow);
+   const downloadAction=(label,format)=>{const b=button(label,async()=>{if(!valid(c))return;for(const control of downloadRow.querySelectorAll('button'))control.disabled=true;try{await exportReport(c,format,report,downloadRow)}finally{if(valid(c))for(const control of downloadRow.querySelectorAll('button'))control.disabled=false}});crLabel(b,label);return b};
+   downloadRow.append(downloadAction('Download report (CSV)','csv'),downloadAction('Download PDF','pdf'));root.append(downloadRow);
    if(typeof renderAttendanceCorrection==='function')await renderAttendanceCorrection(root,c,data,()=>valid(c));if(!valid(c))return;
    const rep=node('details',undefined,'preview-card');rep.append(node('summary',crT('Personal Academic Report')),node('p',report.student.name+' · Group 251-623 · Semester 3'),node('small',crT('Semester 1–2: source records unavailable. No academic results inferred.')),node('small',crT('Saved data as of ')+report.asOf+crT(' · Moscow')),node('p',taskCounts(report).map(([k,v])=>crT(k)+': '+v).join(' · ')),node('small',crT('Correction requests: ')+report.corrections.length));root.append(rep);
    root.append(node('small',tr('Report loaded: ','Отчёт загружен: ')+new Date().toLocaleString(crLocale(),{timeZone:'Europe/Moscow'})+' · '+tr('Moscow','Москва'),'pd-meta'));
@@ -150,21 +150,23 @@
    }
    say(crT('Private admin preview · task records only. Student access and notifications remain off. Automatic task-to-presentation linking is not yet enabled.'));
  }
- function clearPrint(){document.body.classList.remove('cr-printing');document.getElementById('crPrintReport')?.remove()}
- window.addEventListener('afterprint',clearPrint);window.addEventListener('pagehide',clearPrint);
- function printReport(r){
-   clearPrint();const paper=node('article');paper.id='crPrintReport';paper.hidden=true;paper.append(node('h1',crT('Personal Academic Report')),node('p',r.student.name+' · Group 251-623 · Semester 3'),node('p',crT('As of ')+r.asOf+crT(' (Moscow) · CR records, not an official university transcript')),node('p',crT('Semester 1–2 source records unavailable. Missing marks are not absences.')));
-   const sections=crAcademicReport.rows(r,crT);let table=null,body=null;
-   for(const cells of sections.slice(6)){
-     if(!cells.length){table=null;body=null;continue}
-     if(!table){table=node('table');const head=table.createTHead().insertRow();for(const cell of cells)head.append(node('th',String(cell??'')));body=table.createTBody();paper.append(table);}
-     else{const tr=body.insertRow();for(const value of cells)tr.append(node('td',String(value??'')))}
+ async function exportReport(c,format='csv',displayedReport=null,downloadRow=null){try{
+   if(!valid(c))return;
+   if(format==='pdf'){
+     const report=displayedReport||(await loadAcademicReport(c))?.report;if(!report||!valid(c))return;
+     const lang=crLocale()==='ru-RU'?'ru':'en';
+     const telegram=new URLSearchParams(location.search).get('auth')==='telegram'||new URLSearchParams(location.hash.slice(1)).has('tgWebAppVersion');
+     if(!telegram){await crReportPDF.save(report,lang);return}
+     say(tr('Preparing PDF…','Подготовка PDF…'));
+     try{
+       const bytes=crReportPDF.create(report,lang);
+       const response=await fetch(base+'/functions/v1/cr-admin-pdf-send',{method:'POST',headers:{apikey:key,Authorization:'Bearer '+c.auth,'Content-Type':'application/pdf'},body:bytes,cache:'no-store',signal:AbortSignal.timeout(20000)});
+       const result=await response.json();if(!response.ok||result.sent!==true)throw Error('delivery failed');
+       if(valid(c))say(tr('PDF sent to your private Telegram chat. Close the Mini App to download it.','PDF отправлен в ваш личный чат Telegram. Закройте мини-приложение, чтобы скачать файл.'));
+     }catch(e){if(!valid(c))return;say(tr('Telegram delivery failed. Tap Download PDF directly to save the file.','Не удалось отправить PDF. Нажмите «Скачать PDF напрямую».'));if(downloadRow&&!downloadRow.querySelector('.pd-pdf-direct')){const direct=button(tr('Download PDF directly','Скачать PDF напрямую'),async()=>{if(!valid(c))return;try{await crReportPDF.save(report,lang)}catch(e){if(valid(c)&&e.name!=='AbortError')say(tr('Could not download PDF. Please reopen the Mini App and try again.','Не удалось скачать PDF. Откройте мини-приложение снова.'));}});direct.className='pd-pdf-direct';downloadRow.append(direct);}}
+     return;
    }
-   document.body.append(paper);document.body.classList.add('cr-printing');window.print();
- }
- async function exportReport(c,format='csv'){try{
    const result=await loadAcademicReport(c);if(!result||!valid(c))return;
-   if(format==='print'){printReport(result.report);return}
    const out=crAcademicReport.rows(result.report,crT),url=URL.createObjectURL(new Blob(['\ufeff'+out.map(r=>r.map(crAcademicReport.csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'})),a=node('a');a.href=url;a.download='semester-3-personal-report.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
  }catch(e){if(valid(c))say(e.message)}}
  function more(c){const report=card(crT('Personal Academic Report'),['Download the selected student’s recorded academic data.']);report.append(button(crT('Download CSV'),()=>exportReport(c)));root.append(report,card(crT('Contact CR'),['Planned · student account linking is not enabled.']));say(crT('Private admin preview. No student requests or messages are sent.'));}
@@ -177,8 +179,8 @@
  $('pdBack').onclick=()=>showTab('Home');
  $('quickStudentPreview').onclick=()=>showTab('StudentPreview');tabs.onclick=e=>{const v=e.target.closest('button')?.dataset.preview;if(v){view=v;render();}};select.onchange=()=>{reportCache=null;repaintPicker();render()};
  window.openStudentPreview=()=>{if(authOk()&&new URLSearchParams(location.search).get('view')==='student-preview')document.body.classList.add('pd-mini-mode');const prior=select.value;select.replaceChildren(new Option(crT('Choose student'),''),...reportRoster.map(s=>new Option(s.name,s.id)));if(reportRoster.some(s=>s.id===prior))select.value=prior;search.value='';picker.open=!select.value;repaintPicker();reportCache=null;render();};
- window.clearStudentPreview=()=>{document.body.classList.remove('pd-mini-mode');clearPrint();generation++;reportCache=null;view='performance';select.replaceChildren();studentList.replaceChildren();search.value='';selectedLabel.textContent=tr('Select student','Выберите студента');picker.open=false;root.replaceChildren();say('');};
+ window.clearStudentPreview=()=>{document.body.classList.remove('pd-mini-mode');generation++;reportCache=null;view='performance';select.replaceChildren();studentList.replaceChildren();search.value='';selectedLabel.textContent=tr('Select student','Выберите студента');picker.open=false;root.replaceChildren();say('');};
  $('previewRefresh').onclick=()=>{repaintPicker();render()};
  document.addEventListener('cr-language-change',()=>{if(!$('studentPreview').hidden&&authOk()){repaintPicker();render();}});
- window.addEventListener('offline',()=>{clearPrint();if(!$('studentPreview').hidden){generation++;reportCache=null;studentList.replaceChildren();select.replaceChildren();search.value='';selectedLabel.textContent=tr('Select student','Выберите студента');root.replaceChildren();say(crT('Connect and sign in online to preview student data.'));}});
+ window.addEventListener('offline',()=>{if(!$('studentPreview').hidden){generation++;reportCache=null;studentList.replaceChildren();select.replaceChildren();search.value='';selectedLabel.textContent=tr('Select student','Выберите студента');root.replaceChildren();say(crT('Connect and sign in online to preview student data.'));}});
 })();

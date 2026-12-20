@@ -34,7 +34,13 @@
    ]);
    if(!valid(c))return null;
    const student=reportRoster.find(x=>x.id===c.student);
-   return {data,combined,report:crAcademicReport.build({student,subjects:reportSubjects,sessions:data.sessions,attendance:data.attendance,presentations:data.presentations,requirements,corrections,tasks,submissions,supplements,combined,asOf:moscowDay()})};
+   // Student-facing performance hides Law Studies, without changing admin records or schedule.
+   const subjects=reportSubjects.filter(s=>norm(s.name)!=='law studies');
+   const subjectIds=new Set(subjects.map(s=>s.id));
+   const sessions=data.sessions.filter(s=>subjectIds.has(s.subject_id));
+   const sessionIds=new Set(sessions.map(s=>s.id));
+   const visibleData={...data,sessions,attendance:data.attendance.filter(a=>sessionIds.has(a.session_id)),presentations:data.presentations.filter(a=>sessionIds.has(a.session_id))};
+   return {data:visibleData,combined,report:crAcademicReport.build({student,subjects,sessions,attendance:visibleData.attendance,presentations:visibleData.presentations,requirements:requirements.filter(r=>subjectIds.has(r.subject_id)),corrections:corrections.filter(r=>sessionIds.has(r.session_id)),tasks,submissions,supplements:supplements.filter(r=>subjectIds.has(r.subject_id)),combined,asOf:moscowDay()})};
  }
  const percent=n=>crT(crAcademicReport.pct(n));
  const metric=(container,label,value)=>{const box=node('div');box.append(node('strong',crT(String(value))),node('small',crT(label)));container.append(box)};

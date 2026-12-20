@@ -113,3 +113,6 @@ Student access remains closed until explicit launch approval. Reminders default 
 - Hourly Sheets automation paused itself again because its scheduled runtime lacks needed access/skills. Current interactive access does not prove scheduled access. Do not treat it as operational or repeatedly re-enable without resolving runtime issue. Manual reconciliation found 510 matching attendance marks; 18 presentation totals needed refresh. No source attendance changes.
 - Final readback: all five private workbooks remain in the private folder. Corrected 18 presentation totals (Industry 5, IFRS 8, Entrepreneurial 5); all 85 presentation totals and 510 existing attendance marks agree with the database, no unexpected cell changes or formula errors. B21 and formats unchanged.
 - Telegram Bot v32 active, public portal browser confirms student-mini.js?v=7 and direct unauthenticated access shows only the safe Telegram link guidance. Pilot's signed-in device tests remain pending.
+
+## Hide Law Studies from student-facing performance (20 Dec 2026)
+- Law Studies remains in semester 3 admin attendance, source reports and class schedule; student performance snapshot, preview, report downloads and bot text performance exclude it, with attendance totals recalculated across four visible subjects. No existing records or student access changed.

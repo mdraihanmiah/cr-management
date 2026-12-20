@@ -74,9 +74,60 @@
   const legend=node('div',undefined,'pd-legend');for(const [label,conf] of Object.entries(statusStyle)){const x=node('span'),dot=node('i');dot.style.color=conf[2];x.append(dot,document.createTextNode(crT(label)));legend.append(x);}root.append(legend);
   root.append(node('small',tr('Present and Late count as attended. Excused, Medical Leave and unmarked classes are excluded.','Присутствие и опоздание засчитываются. Уважительные причины, больничные и неотмеченные занятия исключены.'),'pd-meta'));
  }
+
+ // Read-only, opt-in admin experiment. No network, storage, or student-route changes.
+ function digitalTwin(c,report){
+  const panel=node('details',undefined,'pd-course');
+  const summary=node('summary'),title=node('span',undefined,'pd-course-name');
+  title.append(node('span',tr('Academic Digital Twin · Admin Beta','Цифровой двойник · Бета для администратора')),node('span','⌄','pd-arrow'));
+  summary.append(title,node('span',tr('Private preview · tap to test; tap again to close','Закрытый тест · нажмите для открытия или закрытия'),'pd-meta'));
+  const body=node('div',undefined,'pd-history');
+  panel.append(summary,body);
+  panel.addEventListener('toggle',()=>{
+   body.replaceChildren();
+   if(!panel.open||!valid(c))return;
+   const courses=report.courseReports;
+   const heading=(en,ru)=>body.append(node('h3',tr(en,ru),'pd-section-heading'));
+   const total=report.presentation,attendance=report.attendance;
+   const stats=node('div',undefined,'pd-overview');
+   stats.append(pdStat(tr('Presentation requirements','Требования к презентациям'),total.required?total.completedTowardKnown+'/'+total.required:tr('Not applicable','Не применяется'),tr('Known subject requirements only','Только известные требования по предметам')),
+    pdStat(tr('Unrecorded classes','Занятия без отметок'),courses.reduce((n,x)=>n+x.unrecorded,0),tr('Not counted as absences','Не считаются пропусками')),
+    pdStat(tr('Attendance','Посещаемость'),attendance.percent===null?'—':attendance.percent+'%',attendance.attended+'/'+attendance.eligible),
+    pdStat(tr('Completed tasks','Выполненные задания'),report.tasks.filter(t=>t.state==='Completed').length+'/'+report.tasks.length,tr('Recorded tasks only','Только учтённые задания')));
+   body.append(node('strong',report.student.name),node('small',tr('Semester 3 · saved records only · not an official grade','Семестр 3 · только сохранённые данные · не официальная оценка')),stats);
+   heading('Recommended next actions','Рекомендуемые следующие шаги');
+   const actions=node('div',undefined,'resource-list');
+   for(const x of courses){
+    if(x.pending>0)actions.append(card(x.name,[tr('Presentations remaining: ','Осталось презентаций: ')+x.pending+(x.awaiting?' · '+tr('Awaiting review: ','На проверке: ')+x.awaiting:'')],tr(x.awaiting?'Check the review status before submitting more.':'Check the remaining presentation requirement.',x.awaiting?'Проверьте статус проверки перед новой отправкой.':'Уточните оставшиеся требования к презентациям.')));
+    if(x.required===null)actions.append(card(x.name,[tr('Requirement not configured','Требование не задано')],tr('Confirm the requirement with the CR.','Уточните требование у старосты.')));
+    if(x.unrecorded)actions.append(card(x.name,[tr('Unrecorded classes: ','Занятия без отметок: ')+x.unrecorded],tr('Review missing records; do not assume absence.','Проверьте пропущенные записи; отсутствие не предполагается.')));
+    if(x.absent)actions.append(card(x.name,[tr('Recorded absences: ','Зафиксированные пропуски: ')+x.absent],tr('If a record is incorrect, use the existing correction request.','При ошибке используйте запрос на исправление.')));
+   }
+   for(const t of report.tasks.filter(t=>['Overdue','Rejected','Awaiting approval','Pending'].includes(t.state)))actions.append(card(t.name,[t.subject,crT(t.state),t.dueOn||'']));
+   if(!actions.childElementCount)actions.append(node('p',tr('No outstanding items found in the saved records.','В сохранённых данных нет открытых вопросов.')));
+   body.append(actions);
+   heading('Subject intelligence','Анализ предметов');
+   for(const x of courses){
+    const counted=x.classes.filter(d=>['Present','Late','Absent'].includes(d.attendance)).sort((a,b)=>a.date.localeCompare(b.date)||a.number-b.number);
+    const rate=rows=>Math.round(rows.filter(d=>d.attendance!=='Absent').length/rows.length*1000)/10;
+    const history=counted.length>=6?(()=>{const before=rate(counted.slice(-6,-3)),after=rate(counted.slice(-3)),delta=Math.round((after-before)*10)/10;return tr('Previous 3 → latest 3 counted classes: ','Предыдущие 3 → последние 3 учтённых занятия: ')+before+'% → '+after+'% ('+(delta>0?'+':'')+delta+tr(' pp)',' п.п.)')})():tr('Trend: at least 6 counted classes needed.','Динамика: нужно минимум 6 учтённых занятий.');
+    const item=card(x.name,[tr('Attendance: ','Посещаемость: ')+(x.percent===null?'—':x.percent+'%')+' · '+x.attended+'/'+x.eligible, tr('Presentations: ','Презентации: ')+x.given+'/'+(x.required===null?'—':x.required),history]);
+    if(x.required!==null&&x.required>0){const meter=node('div',undefined,'pd-progress'),fill=node('span');fill.style.width=Math.min(100,x.given/x.required*100)+'%';meter.setAttribute('role','progressbar');meter.setAttribute('aria-label',tr('Presentation progress','Прогресс презентаций'));meter.setAttribute('aria-valuenow',String(Math.min(100,Math.round(x.given/x.required*100))));meter.setAttribute('aria-valuemin','0');meter.setAttribute('aria-valuemax','100');meter.append(fill);item.append(meter);}
+    body.append(item);
+   }
+   if(report.combined.length){heading('Combined teacher requirements (separate)','Общие требования преподавателя (отдельно)');for(const r of report.combined)body.append(card(r.teacher,[r.confirmed_count+'/'+r.required_count,tr('Remaining: ','Осталось: ')+Math.max(0,r.required_count-r.confirmed_count)]));}
+   heading('Academic timeline','Учебная хронология');
+   const rows=courses.flatMap(x=>x.classes.map(d=>({...d,subject:x.name}))).sort((a,b)=>b.date.localeCompare(a.date)||a.subject.localeCompare(b.subject)||a.number-b.number);
+   if(!rows.length)body.append(node('p',tr('No recorded classes.','Нет сохранённых занятий.')));
+   for(const d of rows)body.append(card(d.date+' · '+d.subject,[tr('Class ','Занятие ')+d.number,crT(d.attendance||'Not recorded'),tr('Dated presentations: ','Презентации с датой: ')+d.topics.length]));
+   body.append(node('small',tr('Current records only, not a reconstruction of past versions. No records are changed.','Текущие записи, не реконструкция прошлых версий. Записи не изменяются.'),'pd-meta'));
+  });
+  return panel;
+ }
  async function performance(c){
    const result=await loadAcademicReport(c);if(!result||!valid(c))return;
    const {data,report,combined}=result;
+   root.append(digitalTwin(c,report));
    modernReport(root,report,combined);
    const downloadRow=node('div',undefined,'pd-download');
    const downloadAction=(label,format)=>{const b=button(label,async()=>{if(!valid(c))return;for(const control of downloadRow.querySelectorAll('button'))control.disabled=true;try{await exportReport(c,format,report,downloadRow)}finally{if(valid(c))for(const control of downloadRow.querySelectorAll('button'))control.disabled=false}});crLabel(b,label);return b};

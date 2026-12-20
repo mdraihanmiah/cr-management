@@ -2,10 +2,11 @@
 const $=id=>document.getElementById(id),root=$("previewContent"),status=$("status"),tabs=$("tabs");
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 const card=(title,lines=[],body="")=>{const c=node("article",undefined,"preview-card");c.append(node("strong",title));for(const l of lines)if(l)c.append(node("small",l));if(body)c.append(node("p",body));return c};
-const translations={"Present":"Присутствовал","Absent":"Отсутствовал","Late":"Опоздал","Excused":"Уважительная причина","Medical Leave":"Больничный","Not recorded":"Не отмечено","Class":"Занятие","Presentations":"Презентации","Attendance not recorded":"Посещаемость не отмечена","Pending":"Ожидает","Overdue":"Просрочено","Awaiting approval":"На проверке","Rejected":"Отклонено","Completed":"Выполнено"};
+const translations={"Present":"Присутствовал","Absent":"Отсутствовал","Late":"Опоздал","Excused":"Уважительная причина","Medical Leave":"Больничный","Not recorded":"Не отмечено","Class":"Занятие","Presentations":"Презентации","Attendance not recorded":"Посещаемость не отмечена","Pending":"Ожидает","Overdue":"Просрочено","Awaiting approval":"На проверке","Rejected":"Отклонено","Completed":"Выполнено","Approved":"Одобрено","Open":"Открыто","Closed":"Закрыто","In progress":"В работе","Reversed":"Отменено","Normal":"Обычное","Urgent":"Срочное","Important":"Важное","Lecture":"Лекция","Practice":"Практика","Personal Academic Report":"Личный академический отчёт","Group":"Группа","Semester":"Семестр","Subject":"Предмет","Required":"Требуется","Not configured":"Не настроено","Deadline":"Срок","Date":"Дата","Attendance":"Посещаемость","Task":"Задание","State":"Статус"};
 const tr=(a,b)=>$("lang").value==="ru"?b:a,crT=x=>tr(x,translations[x]||x);
 const labels={performance:["My Performance","Моя успеваемость"],tasks:["My Tasks","Мои задания"],notices:["Announcements","Объявления"],schedule:["Class Schedule","Расписание"]};
-let data=null,report=null,pdfLaunch=null,view=new URLSearchParams(location.search).get("tab"),state="loading";
+let data=null,report=null,pdfLaunch=null,view=new URLSearchParams(location.search).get("tab"),state="loading",selectedDay=null,expiresAt=0,expiryTimer=null;
+try{const saved=localStorage.getItem("cr-student-language");if(saved==="ru"||saved==="en")$("lang").value=saved;}catch{}
 if(!Object.hasOwn(labels,view))view="performance";
  const statusStyle={'Present':['pd-present','✓','#8ce9b8'],'Absent':['pd-absent','×','#f6a4ae'],'Late':['pd-late','◷','#f7c66d'],'Excused':['pd-excused','–','#9bcaff'],'Medical Leave':['pd-medical','+','#c0aff8'],'Not recorded':['','·','#a8bbc7']};
  const fullDate=date=>{const parts=String(date).split('-');return parts.length===3?parts[2]+'.'+parts[1]:date};
@@ -37,17 +38,18 @@ if(!Object.hasOwn(labels,view))view="performance";
  }
 
 const sessionApi=async(action,values={},file=null)=>{
+ if(!data||Date.now()>=expiresAt){expire();throw Error(tr("Session expired. Open the bot again.","Сессия истекла. Откройте бота снова."))}
  const input={action,data:values,request:crypto.randomUUID(),language:$("lang").value,session:data.downloadSession};
  const headers={apikey:"sb_publishable_1YqXsz4owL9dZypFg2-2OA_56xt8XIX"};
  let body=JSON.stringify(input);
  if(file){if(file.size>5242880||await file.slice(0,5).text()!=="%PDF-")throw Error("PDF · 5 MB");const f=new FormData();f.append("input",body);f.append("file",file);body=f}
  else headers["Content-Type"]="application/json";
- const r=await fetch("https://brfsrtjajvisnuvfzdhp.supabase.co/functions/v1/cr-student-mini",{method:"POST",headers,body,cache:"no-store",signal:AbortSignal.timeout(35000)});
+ const r=await fetch("https://brfsrtjajvisnuvfzdhp.supabase.co/functions/v1/cr-student-mini",{method:"POST",headers,body,cache:"no-store",...(typeof AbortSignal.timeout==="function"?{signal:AbortSignal.timeout(35000)}:{})});
  if([401,403].includes(r.status)){expire();throw Error("expired")}
  if(!r.ok)throw Error(tr("Check the entry and refresh before retrying.","Проверьте данные и обновите страницу."));
  return r.json()
 };
-function expire(){data=report=pdfLaunch=null;state="denied";root.replaceChildren();tabs.hidden=root.hidden=$("identity").hidden=true;$("identity").textContent="";status.hidden=false;render()}
+function expire(){clearTimeout(expiryTimer);expiresAt=0;data=report=pdfLaunch=null;state="expired";root.replaceChildren();tabs.hidden=root.hidden=$("identity").hidden=true;$("identity").textContent="";status.hidden=false;render()}
 async function reloadData(){const r=await sessionApi("refresh");if(!data)return;report=crAcademicReport.build(r);data=r;render()}
 function panel(a,b){const x=node("details",undefined,"preview-card");x.append(node("summary",tr(a,b)));root.append(x);return x}
 function field(parent,title,type="text",max=1500){const label=node("label",title),x=node("input");x.type=type;if(type==="file")x.accept="application/pdf";else x.maxLength=max;label.append(x);parent.append(label);return x}
@@ -85,9 +87,9 @@ function library(){
 }
 function tasks(){
  const open=data.tasks.filter(t=>!data.submissions.some(s=>s.task_id===t.id&&["Pending","Approved"].includes(s.decision)));
- root.append(node("h3",tr("To submit · ","Сдать · ")+open.length));
+ root.append(node("h3",tr("To submit · ","Сдать · ")+open.length));if(!data.tasks.length)root.append(node("p",tr("No academic tasks yet.","Заданий пока нет.")));
  for(const t of data.tasks){
- const s=data.submissions.find(x=>x.task_id===t.id),late=t.due_on&&t.due_on<data.asOf;
+ const s=data.submissions.filter(x=>x.task_id===t.id).sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")))[0],late=t.due_on&&t.due_on<data.asOf;
  const c=card(t.title,[t.subject_name,s?crT(s.decision):tr("Not submitted","Не сдано"),t.due_on,late&&s?.decision!=="Approved"&&(!s||s.decision==="Rejected")?tr("Deadline passed · late submission allowed","Срок прошёл · можно сдать позже"):"",t.resource_notes],t.instructions);root.append(c);
  if(!s||s.decision==="Rejected"){const topic=field(c,tr("Topic","Тема"),"text",200),msg=field(c,tr("Answer or note","Ответ или комментарий")),f=field(c,"PDF · 5 MB","file");write(c,s?tr("Resubmit","Сдать повторно"):tr("Submit","Сдать"),"submit",()=>({id:t.id,topic:topic.value,message:msg.value}),f)}
  for(const q of (data.questions||[]).filter(q=>q.task_id===t.id))c.append(card(q.question,[q.reply||tr("Awaiting reply","Ожидает ответа")]));
@@ -95,9 +97,10 @@ function tasks(){
  }
  library()
 }
-function notices(){for(const n of data.notices){const c=card(n.title,[n.priority,n.created_at?.slice(0,10)],n.body);root.append(c);if(n.acknowledged)c.append(node("small",tr("✓ Read","✓ Прочитано")));else write(c,tr("Confirm read","Подтвердить прочтение"),"read",()=>({id:n.id,version:n.updated_at}))}if(!data.notices.length)root.append(node("p",tr("No announcements yet.","Объявлений пока нет.")))}
+function notices(){for(const n of data.notices){const c=card(n.title,[crT(n.priority),n.created_at?.slice(0,10)],n.body);root.append(c);if(n.acknowledged)c.append(node("small",tr("✓ Read","✓ Прочитано")));else write(c,tr("Confirm read","Подтвердить прочтение"),"read",()=>({id:n.id,version:n.updated_at}))}if(!data.notices.length)root.append(node("p",tr("No announcements yet.","Объявлений пока нет.")))}
 function message(){
  if(state==="loading")return tr("Verifying Telegram account…","Проверка аккаунта Telegram…");
+ if(state==="expired")return tr("Your private session expired. Reopen the Mini App from the bot.","Сессия истекла. Откройте мини-приложение из бота.");
  if(state==="not_linked")return tr("Student access is not enabled for this Telegram account. Contact your CR.","Доступ для этого аккаунта не открыт. Обратитесь к старосте.");
  return tr("Open a fresh link from the Telegram bot. No password is required.","Откройте новую ссылку из бота Telegram. Пароль не нужен.");
 }
@@ -123,15 +126,16 @@ function render(){
 
  if(view==="tasks")tasks();
  if(view==="notices")notices();
- if(view==="schedule"){const date=node("input");date.type="date";date.value=data.asOf;date.setAttribute("aria-label",tr("Class date","Дата занятий"));const list=node("div",undefined,"resource-list");function show(){list.replaceChildren();for(const s of data.schedule.filter(x=>x.class_date===date.value)){const c=card(tr(s.subject_en,s.subject_ru||s.subject_en),[s.start_time.slice(0,5)+" – "+s.end_time.slice(0,5)+" · "+s.class_type,s.location,s.teacher]);try{const u=new URL(s.webinar_url);if(u.protocol==="https:"&&!u.username&&!u.password){const a=node("a",tr("Open webinar","Открыть вебинар"));a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";c.append(a)}}catch{}list.append(c);}if(!list.childElementCount)list.append(node("p",tr("No classes for this date.","Нет занятий на эту дату.")));}date.onchange=show;root.append(date,list);show();}
+ if(view==="schedule"){const date=node("input");date.type="date";date.value=selectedDay||data.asOf;date.setAttribute("aria-label",tr("Class date","Дата занятий"));const list=node("div",undefined,"resource-list");function show(){list.replaceChildren();for(const s of data.schedule.filter(x=>x.class_date===date.value)){const c=card(tr(s.subject_en,s.subject_ru||s.subject_en),[s.start_time.slice(0,5)+" – "+s.end_time.slice(0,5)+" · "+crT(s.class_type),s.location,s.teacher]);try{const u=new URL(s.webinar_url);if(u.protocol==="https:"&&!u.username&&!u.password){const a=node("a",tr("Open webinar","Открыть вебинар"));a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";c.append(a)}}catch{}list.append(c);}if(!list.childElementCount)list.append(node("p",tr("No classes for this date.","Нет занятий на эту дату.")));}date.onchange=()=>{selectedDay=date.value;show()};const controls=node("div",undefined,"pd-download");for(const [label,fn] of [[tr("Today","Сегодня"),()=>data.asOf],[tr("Next class day","Следующий учебный день"),()=>data.schedule.map(x=>x.class_date).filter(d=>d>date.value).sort()[0]]]){const b=node("button",label);b.type="button";b.onclick=()=>{const next=fn();if(next){date.value=selectedDay=next;show()}else{const note=node("small",tr("No later classes in the imported schedule.","В расписании нет более поздних занятий."));if(!controls.querySelector("small"))controls.append(note)}};controls.append(b)}root.append(date,controls,list);show();}
  act(root,tr("Refresh","Обновить"),reloadData);
 }
-$("lang").onchange=render;for(const b of tabs.querySelectorAll("button"))b.onclick=()=>{view=b.dataset.tab;render()};
+$("lang").onchange=()=>{try{localStorage.setItem("cr-student-language",$("lang").value)}catch{}render()};
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&data&&Date.now()>=expiresAt)expire()});for(const b of tabs.querySelectorAll("button"))b.onclick=()=>{view=b.dataset.tab;render()};
 async function start(){
  const params=new URLSearchParams(location.hash.slice(1));let initData=params.get("tgWebAppData")||window.Telegram?.WebApp?.initData;
  if(!initData){state="denied";return render();}
  params.delete("tgWebAppData");params.delete("cr-login");history.replaceState(null,"",location.pathname+location.search+(params.size?"#"+params.toString():""));
- try{const response=await fetch("https://brfsrtjajvisnuvfzdhp.supabase.co/functions/v1/cr-student-mini",{method:"POST",headers:{"Content-Type":"application/json",apikey:"sb_publishable_1YqXsz4owL9dZypFg2-2OA_56xt8XIX"},cache:"no-store",body:JSON.stringify({initData})});initData=null;const result=await response.json();if(!response.ok){pdfLaunch=null;state=result.code;return render();}report=crAcademicReport.build(result);data=result;state="ready";setTimeout(expire,900000);render();}
+ try{const response=await fetch("https://brfsrtjajvisnuvfzdhp.supabase.co/functions/v1/cr-student-mini",{method:"POST",headers:{"Content-Type":"application/json",apikey:"sb_publishable_1YqXsz4owL9dZypFg2-2OA_56xt8XIX"},cache:"no-store",body:JSON.stringify({initData})});initData=null;const result=await response.json();if(!response.ok){pdfLaunch=null;state=result.code;return render();}report=crAcademicReport.build(result);data=result;state="ready";const expiry=Number(String(result.downloadSession||"").split(".")[1])*1000;expiresAt=Number.isFinite(expiry)&&expiry>Date.now()?Math.min(expiry,Date.now()+900000):0;if(!expiresAt){expire();return;}expiryTimer=setTimeout(expire,Math.max(0,expiresAt-Date.now()));render();}
  catch{state="denied";data=null;report=null;pdfLaunch=null;render();}
 }
 render();start();

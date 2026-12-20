@@ -48,7 +48,7 @@ function create(report,language="en"){
  box(21,123,553,.8,edge);
  const cards=[
  [T("ATTENDANCE","ПОСЕЩАЕМОСТЬ"),fraction(att.attended,att.eligible),att.attended+" / "+att.eligible+T(" classes"," занятий"),T("Late included","С опозданиями"),teal],
- [T("PRESENTATIONS","ПРЕЗЕНТАЦИИ"),done+" / "+(pr.required||"—"),fraction(done,pr.required)+T(" completed"," выполнено"),T("Credited","Зачтено"),navy],
+ [T("PRESENTATIONS","ПРЕЗЕНТАЦИИ"),done+" / "+(pr.knownSubjects?pr.required:"—"),fraction(done,pr.required)+T(" completed"," выполнено"),T("Known requirements","Заданные требования"),navy],
  [T("AWAITING REVIEW","НА ПРОВЕРКЕ"),review,T("Submitted later","Сдано позже"),review?T("Under review","На проверке"):T("None pending","Проверено"),"0.68 0.33 0.02"],
  [T("ABSENCES","ПРОПУСКИ"),att.absent+" / "+att.eligible,fraction(att.absent,att.eligible)+T(" missed"," пропущено"),T("Absent only","Неявки"),red]];
  cards.forEach(([title,value,sub,tag,color],i)=>{

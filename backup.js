@@ -4,8 +4,8 @@ const CRBackup=(()=>{
  const limit=50*1024*1024, encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
  const magic=encoder.encode('CRBACK01');
  function validate(data){
-  const expected=data?.format==='cr-workspace-db-v5'?[...tables,'cr_admin_activity','cr_presentation_groups','cr_presentation_supplements','cr_combined_presentation_totals','cr_late_reviews','cr_late_items','cr_late_item_history']:data?.format==='cr-workspace-db-v4'?[...tables,'cr_admin_activity','cr_presentation_groups','cr_presentation_supplements','cr_combined_presentation_totals','cr_late_reviews']:data?.format==='cr-workspace-db-v3'?[...tables,'cr_admin_activity','cr_presentation_groups']:data?.format==='cr-workspace-db-v2'?[...tables,'cr_admin_activity']:tables;
-  if(!['cr-workspace-db-v1','cr-workspace-db-v2','cr-workspace-db-v3','cr-workspace-db-v4','cr-workspace-db-v5'].includes(data?.format)||data.group!=='251-623'||!Number.isFinite(Date.parse(data.created_at))||!data.tables||Object.keys(data.tables).length!==expected.length||!expected.every(t=>Array.isArray(data.tables[t])&&data.tables[t].every(r=>r&&typeof r==='object'&&!Array.isArray(r))))throw Error('Invalid or unsupported backup.');
+  const expected=data?.format==='cr-workspace-db-v6'?[...tables,'cr_admin_activity','cr_presentation_groups','cr_presentation_supplements','cr_combined_presentation_totals','cr_late_reviews','cr_late_items','cr_late_item_history','cr_notice_reads']:data?.format==='cr-workspace-db-v5'?[...tables,'cr_admin_activity','cr_presentation_groups','cr_presentation_supplements','cr_combined_presentation_totals','cr_late_reviews','cr_late_items','cr_late_item_history']:data?.format==='cr-workspace-db-v4'?[...tables,'cr_admin_activity','cr_presentation_groups','cr_presentation_supplements','cr_combined_presentation_totals','cr_late_reviews']:data?.format==='cr-workspace-db-v3'?[...tables,'cr_admin_activity','cr_presentation_groups']:data?.format==='cr-workspace-db-v2'?[...tables,'cr_admin_activity']:tables;
+  if(!['cr-workspace-db-v1','cr-workspace-db-v2','cr-workspace-db-v3','cr-workspace-db-v4','cr-workspace-db-v5','cr-workspace-db-v6'].includes(data?.format)||data.group!=='251-623'||!Number.isFinite(Date.parse(data.created_at))||!data.tables||Object.keys(data.tables).length!==expected.length||!expected.every(t=>Array.isArray(data.tables[t])&&data.tables[t].every(r=>r&&typeof r==='object'&&!Array.isArray(r))))throw Error('Invalid or unsupported backup.');
   return data;
  }
  async function key(password,salt){
@@ -47,7 +47,7 @@ if(typeof document!=='undefined')(()=>{
   const gen=generation,auth=token;busy=true;download.disabled=inspect.disabled=true;password.value='';update('Processing backup…');
   try{
    if(mode==='download'){
-    const snapshot=CRBackup.validate(await request('/rest/v1/rpc/cr_export_backup_v5',{method:'POST',body:'{}'}));
+    const snapshot=CRBackup.validate(await request('/rest/v1/rpc/cr_export_backup_v6',{method:'POST',body:'{}'}));
     if(!active(gen,auth))return;
     if(snapshot.tables.students.length===0)throw Error('Backup contains no students. Download cancelled.');
     const bytes=await CRBackup.encrypt(snapshot,pass);
@@ -57,7 +57,7 @@ if(typeof document!=='undefined')(()=>{
     update('Encrypted backup prepared. Keep the file and passphrase separately.');
    }else{
     // Verify current owner authorization before inspecting any private snapshot.
-    await request('/rest/v1/rpc/cr_export_backup_v5',{method:'POST',body:'{}'});
+    await request('/rest/v1/rpc/cr_export_backup_v6',{method:'POST',body:'{}'});
     if(!active(gen,auth))return;
     const snapshot=await CRBackup.decrypt(new Uint8Array(await selected.arrayBuffer()),pass);
     if(!active(gen,auth))return;

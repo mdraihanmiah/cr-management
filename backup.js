@@ -27,7 +27,30 @@ const CRBackup=(()=>{
   let plain;try{plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:header.slice(24),additionalData:header},await key(password,header.slice(8,24)),bytes.slice(36))}catch{throw Error('Wrong passphrase or damaged backup.')}
   try{return validate(JSON.parse(decoder.decode(plain)))}catch{throw Error('Invalid or unsupported backup.')}
  }
- return {encrypt,decrypt,validate,limit,tables};
+
+ // Core relational checks: report problems without rewriting or discarding records.
+ function audit(snapshot){
+  const {tables:t,format}=validate(snapshot),issues=[];
+  const add=(label,n)=>{if(n)issues.push({label,count:n})};
+  const ids=(name,field='id')=>{const values=t[name].map(x=>x[field]);const valid=values.filter(x=>typeof x==='string'&&x.length>0||Number.isSafeInteger(x));add(name+' missing identifiers',values.length-valid.length);add(name+' duplicate identifiers',valid.length-new Set(valid).size);return new Set(valid)};
+  const students=ids('students'),subjects=ids('subjects'),sessions=ids('sessions');ids('attendance');ids('presentations');
+  const missing=(rows,key,set)=>rows.filter(r=>!set.has(r[key])).length;
+  const duplicate=(rows,keys)=>rows.length-new Set(rows.map(r=>JSON.stringify(keys.map(k=>r[k])))).size;
+  add('sessions missing subject',missing(t.sessions,'subject_id',subjects));
+  add('duplicate class keys',duplicate(t.sessions,['semester_no','subject_id','class_date','session_number']));
+  for(const name of ['attendance','presentations']){
+   add(name+' missing student',missing(t[name],'student_id',students));
+   add(name+' missing session',missing(t[name],'session_id',sessions));
+  }
+  add('duplicate attendance keys',duplicate(t.attendance,['student_id','session_id']));
+  add('invalid attendance statuses',t.attendance.filter(r=>!['Present','Absent','Late','Excused','Medical Leave'].includes(r.status)).length);
+  for(const name of ['cr_semester_students','cr_student_access','cr_presentation_supplements','cr_combined_presentation_totals'])if(t[name])add(name+' missing student',missing(t[name],'student_id',students));
+  for(const name of ['cr_semester_subjects','cr_presentation_requirements','cr_presentation_supplements'])if(t[name])add(name+' missing subject',missing(t[name],'subject_id',subjects));
+  if(t.cr_presentation_groups){const groups=ids('cr_presentation_groups');add('presentation groups missing session',missing(t.cr_presentation_groups,'session_id',sessions));add('presentation groups invalid member references',t.cr_presentation_groups.filter(r=>!Array.isArray(r.member_ids)||r.member_ids.some(id=>!students.has(id))).length);add('presentations missing group',t.presentations.filter(r=>r.group_id!=null&&!groups.has(r.group_id)).length);}
+  add('no student records',students.size===0?1:0);
+  return {format,created_at:snapshot.created_at,tableCount:Object.keys(t).length,counts:{students:t.students.length,subjects:t.subjects.length,sessions:t.sessions.length,attendance:t.attendance.length,presentations:t.presentations.length},issues};
+ }
+ return {encrypt,decrypt,validate,audit,limit,tables};
 })();
 if(typeof module!=='undefined')module.exports=CRBackup;
 if(typeof document!=='undefined')(()=>{
@@ -51,17 +74,21 @@ if(typeof document!=='undefined')(()=>{
     if(!active(gen,auth))return;
     if(snapshot.tables.students.length===0)throw Error('Backup contains no students. Download cancelled.');
     const bytes=await CRBackup.encrypt(snapshot,pass);
+    const confirmed=await CRBackup.decrypt(bytes,pass);
+    if(JSON.stringify(confirmed)!==JSON.stringify(snapshot))throw Error('Backup round-trip verification failed.');
+    const audit=CRBackup.audit(confirmed);
     if(!active(gen,auth))return;
     const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
     const a=document.createElement('a');a.href=url;a.download='CR-251-623-'+snapshot.created_at.slice(0,10)+'.crbackup';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-    update('Encrypted backup prepared. Keep the file and passphrase separately.');
+    update(audit.issues.length?'Encrypted backup verified and prepared; core record warnings: '+audit.issues.length+'. Keep the file and passphrase separately.':'Encrypted backup verified and prepared. Keep the file and passphrase separately.');
    }else{
     // Verify current owner authorization before inspecting any private snapshot.
     await request('/rest/v1/rpc/cr_export_backup_v6',{method:'POST',body:'{}'});
     if(!active(gen,auth))return;
     const snapshot=await CRBackup.decrypt(new Uint8Array(await selected.arrayBuffer()),pass);
     if(!active(gen,auth))return;
-    status.replaceChildren(crText('Backup verified. No data restored.'),document.createElement('br'),document.createTextNode(new Date(snapshot.created_at).toLocaleString(crLocale(),{timeZone:'Europe/Moscow'})),document.createElement('br'),crText('Students'),document.createTextNode(': '+snapshot.tables.students.length+' · '),crText('Attendance records'),document.createTextNode(': '+snapshot.tables.attendance.length+' · '),crText('Presentations'),document.createTextNode(': '+snapshot.tables.presentations.length));
+    const audit=CRBackup.audit(snapshot);
+    status.replaceChildren(crText('Backup verified. No data restored.'),document.createElement('br'),document.createTextNode(new Date(snapshot.created_at).toLocaleString(crLocale(),{timeZone:'Europe/Moscow'})),document.createElement('br'),crText('Students'),document.createTextNode(': '+snapshot.tables.students.length+' · '),crText('Attendance records'),document.createTextNode(': '+snapshot.tables.attendance.length+' · '),crText('Presentations'),document.createTextNode(': '+snapshot.tables.presentations.length),document.createElement('br'),document.createTextNode('Core consistency checks: '+(audit.issues.length?audit.issues.map(x=>x.label+': '+x.count).join('; '):'passed')+'. This is not a full restore test.'));
    }
   }catch(e){if(active(gen,auth))update(e.message)}
   finally{if(active(gen,auth)){busy=false;download.disabled=inspect.disabled=false;file.value=''}}

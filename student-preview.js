@@ -124,10 +124,100 @@
   });
   return panel;
  }
+
+ // Deterministic Admin Beta: answers from the currently displayed academic report only.
+ function smartAnswer(question,scope,report,schedule,now=new Date()){
+  const q=String(question||'').toLocaleLowerCase().replace(/ё/g,'е').trim();
+  const t=tr;
+  const courses=report.courseReports;
+  const aliases=[
+   [/(\bifrs\b|мсфо|international financial reporting|международн\w* стандарт)/iu,'international financial reporting'],
+   [/(\bindustry econom|экономик[аиу] отрасл)/iu,'industry economy'],
+   [/(\bentrepreneurial|предпринимательск)/iu,'entrepreneurial activity'],
+   [/(\bbusiness communication|делов[а-я]+ коммуника|делов[а-я]+ общен)/iu,'business communication']
+  ];
+  if(/\blaw studies\b|\blaw\b|правовед|право\b/iu.test(q))return t('Law Studies is excluded from this student performance preview.','Правоведение исключено из этого предпросмотра успеваемости.');
+  const found=courses.filter(x=>q.includes(x.name.toLocaleLowerCase())||aliases.some(([re,prefix])=>re.test(q)&&x.name.toLocaleLowerCase().startsWith(prefix)));
+  if(found.length>1)return t('Please ask about one subject at a time or choose All subjects for a summary.','Задайте вопрос об одном предмете или выберите «Все предметы» для сводки.');
+  if(scope&&found.length&&found[0].id!==scope)return t('The question and selected subject differ. Choose the correct subject and try again.','Предмет в вопросе отличается от выбранного. Выберите нужный предмет.');
+  const course=found[0]||courses.find(x=>x.id===scope);
+  const items=course?[course]:courses;
+  const title=course?course.name:t('All tracked subjects','Все учитываемые предметы');
+  const label=title+' — ';
+  const classify={
+   attendance:/attend|absen|present\s+class|miss(?:ed|ing)\s+class|late\s+class|посещ|присутств|пропуск|отсутств|опоздан/iu.test(q),
+   presentations:/presentation|presented|презентац|доклад/iu.test(q),
+   schedule:/\bschedule\b|\bnext\s+(?:class|lesson)\b|\bclass\s+(?:today|tomorrow)\b|\b(?:today|tomorrow).*(?:class|lesson)\b|расписан|следующ.{0,12}(?:занят|пар)|(?:сегодня|завтра).*(?:занят|пар)/iu.test(q),
+   tasks:/\btask|\bassignment|homework|задани|домашн/iu.test(q),
+   corrections:/correction|исправлен|коррекц/iu.test(q),
+   summary:/\bsummary\b|\bprogress\b|\bperformance\b|\bwhat.*(?:do|next)\b|overview|сводк|успеваем|прогресс|что.*(?:делать|дальше)/iu.test(q)
+  };
+  if(!Object.values(classify).some(Boolean))return t('I can answer questions about the selected student’s attendance, presentation requirements, tasks, corrections and imported class schedule. I cannot answer general knowledge questions or predict grades. Try “What presentations are left?”','Я отвечаю на вопросы о посещаемости, презентациях, заданиях, исправлениях и загруженном расписании выбранного студента. Не отвечаю на общие вопросы и не предсказываю оценки. Попробуйте: «Какие презентации остались?»');
+  const out=[];
+  if(classify.attendance||classify.summary){
+   const a=items.reduce((v,x)=>({attended:v.attended+x.attended,eligible:v.eligible+x.eligible,absent:v.absent+x.absent,unrecorded:v.unrecorded+x.unrecorded,excluded:v.excluded+x.excluded}),{attended:0,eligible:0,absent:0,unrecorded:0,excluded:0});
+   const pct=a.eligible?Math.round(a.attended/a.eligible*1000)/10+'%':t('Not recorded','Нет данных');
+   out.push(label+t('Attendance: ','Посещаемость: ')+pct+' ('+a.attended+'/'+a.eligible+'). '+t('Absent: ','Пропуски: ')+a.absent+' · '+t('Unrecorded: ','Без отметок: ')+a.unrecorded+' · '+t('Excused / medical: ','Уважительные / больничные: ')+a.excluded+'.');
+  }
+  if(classify.presentations||classify.summary){
+   const known=items.filter(x=>x.required!==null);
+   const pending=known.reduce((n,x)=>n+x.pending,0);
+   out.push(label+t('Presentations remaining (known requirements): ','Осталось презентаций (известные требования): ')+pending+'.');
+   for(const x of items)out.push(x.name+': '+x.given+'/'+(x.required===null?t('not configured','не задано'):x.required)+(x.pending===null?'':t(' · remaining: ',' · осталось: ')+x.pending)+(x.awaiting?t(' · awaiting review: ',' · на проверке: ')+x.awaiting:''));
+   if(known.length!==items.length)out.push(t('Some requirements are not configured. The total is not complete.','Некоторые требования не заданы. Итог неполный.'));
+   if(!course&&report.combined?.length)out.push(t('Combined teacher totals (separate, not added): ','Общие итоги преподавателя (отдельно): ')+report.combined.map(r=>r.teacher+' '+r.confirmed_count+'/'+r.required_count).join('; '));
+  }
+  if(classify.tasks||classify.summary){
+   const tasks=report.tasks.filter(x=>!course||norm(x.subject)===norm(course.name));
+   const pending=tasks.filter(x=>x.state!=='Completed');
+   out.push(label+t('Recorded tasks: ','Учтённые задания: ')+tasks.filter(x=>x.state==='Completed').length+'/'+tasks.length+t(' completed. ',' выполнено. ')+pending.length+t(' not completed.',' не завершено.'));
+   for(const x of pending.slice(0,8))out.push(x.name+' · '+crT(x.state)+(x.dueOn?' · '+x.dueOn:''));
+   if(pending.length>8)out.push(t('See My Tasks for the remaining items.','Остальные задания — в разделе «Мои задания».'));
+  }
+  if(classify.corrections){
+   const corrections=report.corrections.filter(x=>!course||norm(x.subject)===norm(course.name));
+   out.push(label+t('Recorded correction requests: ','Запросы на исправление: ')+corrections.length+t('. Pending: ','. На рассмотрении: ')+corrections.filter(x=>norm(x.decision)==='pending').length+'.');
+   for(const x of corrections.slice(0,5))out.push(x.date+' · '+x.subject+' · '+crT(x.decision||'Not recorded'));
+   out.push(t('The assistant cannot change or approve records.','Помощник не может изменять или одобрять записи.'));
+  }
+  if(classify.schedule){
+   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+   const time=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);
+   const tomorrow=new Date(today+'T12:00:00Z');tomorrow.setUTCDate(tomorrow.getUTCDate()+1);const nextDay=tomorrow.toISOString().slice(0,10);
+   const day=/tomorrow|завтра/iu.test(q)?nextDay:/today|сегодня/iu.test(q)?today:null;
+   const rows=Array.isArray(schedule)?schedule.filter(x=>x.class_date&&x.start_time&&!/cancel|отмен/i.test(String(x.status||'')+' '+String(x.class_type||''))&&(!course||norm(x.subject_en)===norm(course.name))).filter(x=>day?x.class_date===day:x.class_date>today||x.class_date===today&&String(x.start_time).slice(0,5)>=time).sort((a,b)=>(a.class_date+a.start_time).localeCompare(b.class_date+b.start_time)):null;
+   if(!rows)out.push(t('The imported group schedule is not loaded.','Загруженное расписание группы недоступно.'));
+   else if(!rows.length)out.push(t('No matching classes in the imported group schedule. This does not confirm there will be no classes.','В загруженном расписании группы нет подходящих занятий. Это не означает, что занятий не будет.'));
+   else {out.push(t('Imported group schedule · Moscow time:','Загруженное расписание группы · время Москвы:'));for(const x of rows.slice(0,day?8:1))out.push(x.class_date+' · '+String(x.start_time).slice(0,5)+(x.end_time?'–'+String(x.end_time).slice(0,5):'')+' · '+(crLocale()==='ru-RU'?(x.subject_ru||x.subject_en):x.subject_en)+(x.location?' · '+x.location:''));}
+  }
+  return out.join('\n');
+ }
+ function academicAssistant(c,report){
+  const panel=node('details',undefined,'pd-course'),summary=node('summary'),title=node('span',undefined,'pd-course-name');
+  title.append(node('span',tr('Personal Academic Assistant · Admin Beta','Учебный помощник · Бета для администратора')),node('span','⌄','pd-arrow'));
+  summary.append(title,node('span',tr('Ask about the selected student · no AI API','Вопросы о выбранном студенте · без ИИ API'),'pd-meta'));
+  const body=node('div',undefined,'pd-history');
+  panel.append(summary,body);
+  panel.addEventListener('toggle',()=>{
+   body.replaceChildren();if(!panel.open||!valid(c))return;
+   body.append(node('strong',report.student.name),node('small',tr('Private, read-only · answers from saved semester 3 records. Not generative AI.','Закрытый тест · только чтение данных 3-го семестра. Не генеративный ИИ.')));
+   const scopeLabel=node('label',tr('Subject scope','Предмет'));const scope=node('select');scope.setAttribute('aria-label',tr('Subject scope','Предмет'));
+   scope.append(new Option(tr('All tracked subjects','Все учитываемые предметы'),''),...report.courseReports.map(x=>new Option(x.name,x.id)));scopeLabel.append(scope);body.append(scopeLabel);
+   const chat=node('div',undefined,'resource-list');chat.setAttribute('role','log');chat.setAttribute('aria-live','polite');
+   const form=node('form'),input=node('input');input.type='text';input.maxLength=280;input.autocomplete='off';input.placeholder=tr('Ask an academic question…','Задайте учебный вопрос…');input.setAttribute('aria-label',tr('Academic question','Учебный вопрос'));
+   const send=node('button',tr('Ask','Спросить'));send.type='submit';const controls=node('div',undefined,'row');controls.append(send,button(tr('Clear chat','Очистить чат'),()=>{chat.replaceChildren();input.value='';}));form.append(input,controls);
+   const respond=raw=>{const question=String(raw||'').trim();if(!question||!valid(c)||!panel.open)return;const reply=smartAnswer(question,scope.value,report,scheduleRows);const a=card(tr('Question','Вопрос'),[],question),b=card(tr('Assistant','Помощник'));const p=node('p',reply);p.style.whiteSpace='pre-wrap';p.style.overflowWrap='anywhere';b.append(p);chat.append(a,b);while(chat.childElementCount>16)chat.firstElementChild.remove();input.value='';};
+   form.onsubmit=e=>{e.preventDefault();respond(input.value);};
+   const examples=node('div',undefined,'row');
+   for(const q of [tr('My attendance?','Моя посещаемость?'),tr('Presentations remaining?','Оставшиеся презентации?'),tr('Next class?','Следующее занятие?'),tr('My tasks?','Мои задания?'),tr('Correction requests?','Запросы на исправление?'),tr('My progress summary?','Сводка успеваемости?')])examples.append(button(q,()=>respond(q)));
+   body.append(examples,chat,form,node('small',tr('Chat is not saved or sent anywhere. Switching students clears it.','Чат не сохраняется и не отправляется. При смене студента он очищается.'),'pd-meta'));
+  });
+  return panel;
+ }
  async function performance(c){
    const result=await loadAcademicReport(c);if(!result||!valid(c))return;
    const {data,report,combined}=result;
-   root.append(digitalTwin(c,report));
+   root.append(digitalTwin(c,report),academicAssistant(c,report));
    modernReport(root,report,combined);
    const downloadRow=node('div',undefined,'pd-download');
    const downloadAction=(label,format)=>{const b=button(label,async()=>{if(!valid(c))return;for(const control of downloadRow.querySelectorAll('button'))control.disabled=true;try{await exportReport(c,format,report,downloadRow)}finally{if(valid(c))for(const control of downloadRow.querySelectorAll('button'))control.disabled=false}});crLabel(b,label);return b};

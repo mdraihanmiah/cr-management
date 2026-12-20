@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'"><title>CR Offline Recovery Check</title><style>body{background:#0b141a;color:#e5f5f2;font:16px system-ui;margin:0;padding:24px}main{max-width:640px;margin:auto}section{border:1px solid #335254;background:#14252a;border-radius:16px;padding:20px;margin-top:16px}label{display:block;margin:14px 0 5px}input,button,select{box-sizing:border-box;font:inherit;width:100%;padding:12px;border:1px solid #496369;border-radius:9px;background:#1f3038;color:inherit}button{background:#166a56;font-weight:600;margin-top:14px;cursor:pointer}button:disabled{opacity:.5}#result{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}small{color:#aac9c7}</style><main><h1 id="heading">Offline Recovery Check</h1><label for="lang">Language / Язык</label><select id="lang"><option value="en">English</option><option value="ru">Русский</option></select><p id="about">Check an encrypted CR backup locally, even when Supabase is unavailable. Nothing is uploaded or restored.</p><section><label id="fileLabel" for="file">Encrypted backup (.crbackup)</label><input id="file" type="file" accept=".crbackup"><label id="passLabel" for="pass">Backup passphrase (12+ characters)</label><input id="pass" type="password" autocomplete="off"><button id="verify" type="button">Verify backup</button><button id="clear" type="button">Clear</button><p id="result" role="status" aria-live="polite"></p></section><section><strong id="guideTitle">Recovery preparation</strong><p id="guide">Keep this HTML file and encrypted backups in two independent locations. Store the passphrase separately. If the primary database is lost, use a separate recovery environment; never overwrite existing records. Core metadata only: attachment files, credentials, unsynced drafts and a full database restore are not covered.</p></section></main><script>/* Owner-only encrypted database snapshot. Recovery inspection never writes to the database. */
+const CRBackup=(()=>{
+ const tables=["students","subjects","sessions","attendance","presentations","cr_semesters","cr_semester_students","cr_semester_subjects","cr_schedule","cr_announcements","cr_study_materials","cr_tasks","cr_task_questions","cr_task_submissions","cr_support_requests","cr_professors","cr_professor_subjects","cr_attendance_corrections","cr_student_access","cr_presentation_requirements"];
+ const limit=50*1024*1024, encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
+ const magic=encoder.encode('CRBACK01');
+ function validate(data){
+  const expected=data?.format==='cr-workspace-db-v6'?[...tables,'cr_admin_activity','cr_presentation_groups','cr_presentation_supplements','cr_combined_presentation_totals','cr_late_reviews','cr_late_items','cr_late_item_history','cr_notice_reads']:data?.format==='cr-workspace-db-v5'?[...tables,'cr_admin_activity','cr_presentation_groups','cr_presentation_supplements','cr_combined_presentation_totals','cr_late_reviews','cr_late_items','cr_late_item_history']:data?.format==='cr-workspace-db-v4'?[...tables,'cr_admin_activity','cr_presentation_groups','cr_presentation_supplements','cr_combined_presentation_totals','cr_late_reviews']:data?.format==='cr-workspace-db-v3'?[...tables,'cr_admin_activity','cr_presentation_groups']:data?.format==='cr-workspace-db-v2'?[...tables,'cr_admin_activity']:tables;
+  if(!['cr-workspace-db-v1','cr-workspace-db-v2','cr-workspace-db-v3','cr-workspace-db-v4','cr-workspace-db-v5','cr-workspace-db-v6'].includes(data?.format)||data.group!=='251-623'||!Number.isFinite(Date.parse(data.created_at))||!data.tables||Object.keys(data.tables).length!==expected.length||!expected.every(t=>Array.isArray(data.tables[t])&&data.tables[t].every(r=>r&&typeof r==='object'&&!Array.isArray(r))))throw Error('Invalid or unsupported backup.');
+  return data;
+ }
+ async function key(password,salt){
+  if(typeof password!=='string'||password.length<12)throw Error('Use a backup passphrase of at least 12 characters.');
+  const raw=await crypto.subtle.importKey('raw',encoder.encode(password),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},raw,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ }
+ async function encrypt(data,password){
+  validate(data);
+  const bytes=encoder.encode(JSON.stringify(data));if(bytes.length>limit-52)throw Error('Backup exceeds the 50 MB limit.');
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const header=new Uint8Array(36);header.set(magic);header.set(salt,8);header.set(iv,24);
+  const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:header},await key(password,salt),bytes));
+  const output=new Uint8Array(header.length+encrypted.length);output.set(header);output.set(encrypted,36);return output;
+ }
+ async function decrypt(bytes,password){
+  if(bytes.length<52||bytes.length>limit||!magic.every((v,i)=>bytes[i]===v))throw Error('Invalid or unsupported backup.');
+  const header=bytes.slice(0,36);
+  let plain;try{plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:header.slice(24),additionalData:header},await key(password,header.slice(8,24)),bytes.slice(36))}catch{throw Error('Wrong passphrase or damaged backup.')}
+  try{return validate(JSON.parse(decoder.decode(plain)))}catch{throw Error('Invalid or unsupported backup.')}
+ }
+
+ // Core relational checks: report problems without rewriting or discarding records.
+ function audit(snapshot){
+  const {tables:t,format}=validate(snapshot),issues=[];
+  const add=(label,n)=>{if(n)issues.push({label,count:n})};
+  const ids=(name,field='id')=>{const values=t[name].map(x=>x[field]);const valid=values.filter(x=>typeof x==='string'&&x.length>0||Number.isSafeInteger(x));add(name+' missing identifiers',values.length-valid.length);add(name+' duplicate identifiers',valid.length-new Set(valid).size);return new Set(valid)};
+  const students=ids('students'),subjects=ids('subjects'),sessions=ids('sessions');ids('attendance');ids('presentations');
+  const missing=(rows,key,set)=>rows.filter(r=>!set.has(r[key])).length;
+  const duplicate=(rows,keys)=>rows.length-new Set(rows.map(r=>JSON.stringify(keys.map(k=>r[k])))).size;
+  add('sessions missing subject',missing(t.sessions,'subject_id',subjects));
+  add('duplicate class keys',duplicate(t.sessions,['semester_no','subject_id','class_date','session_number']));
+  for(const name of ['attendance','presentations']){
+   add(name+' missing student',missing(t[name],'student_id',students));
+   add(name+' missing session',missing(t[name],'session_id',sessions));
+  }
+  add('duplicate attendance keys',duplicate(t.attendance,['student_id','session_id']));
+  add('invalid attendance statuses',t.attendance.filter(r=>!['Present','Absent','Late','Excused','Medical Leave'].includes(r.status)).length);
+  for(const name of ['cr_semester_students','cr_student_access','cr_presentation_supplements','cr_combined_presentation_totals'])if(t[name])add(name+' missing student',missing(t[name],'student_id',students));
+  for(const name of ['cr_semester_subjects','cr_presentation_requirements','cr_presentation_supplements'])if(t[name])add(name+' missing subject',missing(t[name],'subject_id',subjects));
+  if(t.cr_presentation_groups){const groups=ids('cr_presentation_groups');add('presentation groups missing session',missing(t.cr_presentation_groups,'session_id',sessions));add('presentation groups invalid member references',t.cr_presentation_groups.filter(r=>!Array.isArray(r.member_ids)||r.member_ids.some(id=>!students.has(id))).length);add('presentations missing group',t.presentations.filter(r=>r.group_id!=null&&!groups.has(r.group_id)).length);}
+  add('no student records',students.size===0?1:0);
+  return {format,created_at:snapshot.created_at,tableCount:Object.keys(t).length,counts:{students:t.students.length,subjects:t.subjects.length,sessions:t.sessions.length,attendance:t.attendance.length,presentations:t.presentations.length},issues};
+ }
+ return {encrypt,decrypt,validate,audit,limit,tables};
+})();
+
+const $=id=>document.getElementById(id);let seq=0;const ru=()=> $('lang').value==='ru',tr=(a,b)=>ru()?b:a;
+function labels(){for(const [id,en,ru] of [['heading','Offline Recovery Check','Автономная проверка восстановления'],['about','Check an encrypted CR backup locally, even when Supabase is unavailable. Nothing is uploaded or restored.','Проверьте зашифрованную копию локально, даже если Supabase недоступен. Ничего не отправляется и не восстанавливается.'],['fileLabel','Encrypted backup (.crbackup)','Зашифрованная копия (.crbackup)'],['passLabel','Backup passphrase (12+ characters)','Пароль копии (12+ символов)'],['verify','Verify backup','Проверить копию'],['clear','Clear','Очистить'],['guideTitle','Recovery preparation','Подготовка восстановления'],['guide','Keep this HTML file and encrypted backups in two independent locations. Store the passphrase separately. If the primary database is lost, use a separate recovery environment; never overwrite existing records. Core metadata only: attachment files, credentials, unsynced drafts and a full database restore are not covered.','Храните этот HTML-файл и зашифрованные копии в двух независимых местах. Пароль храните отдельно. При потере основной базы используйте отдельную среду восстановления; не перезаписывайте существующие данные. Вложения, учётные данные, несинхронизированные черновики и полное восстановление базы не включены.']])$(id).textContent=tr(en,ru);}
+$('lang').onchange=labels;
+$('clear').onclick=()=>{seq++;$('pass').value='';$('file').value='';$('result').textContent='';$('verify').disabled=false};
+$('verify').onclick=async()=>{if($('verify').disabled)return;const f=$('file').files[0],pass=$('pass').value;$('pass').value='';const id=++seq;$('verify').disabled=true;$('result').textContent=tr('Checking…','Проверка…');try{if(!globalThis.crypto?.subtle)throw Error('Secure browser encryption unavailable. Open the saved file in a supported desktop browser.');if(!f||f.size>CRBackup.limit)throw Error('Choose a valid backup under 50 MB.');const snapshot=await CRBackup.decrypt(new Uint8Array(await f.arrayBuffer()),pass);const a=CRBackup.audit(snapshot);if(id!==seq)return;const message=[tr('Encryption and format: verified','Шифрование и формат: проверены'),tr('Created: ','Создано: ')+a.created_at,tr('Tables: ','Таблиц: ')+a.tableCount,...Object.entries(a.counts).map(([k,v])=>k+': '+v),tr('Core consistency checks: ','Основные проверки: ')+(a.issues.length?tr('warnings found','есть предупреждения'):tr('passed','пройдены')),...a.issues.map(x=>x.label+': '+x.count),tr('No records were restored. This is not a full restore test.','Данные не восстановлены. Это не полная проверка восстановления.')];$('result').textContent=message.join('\n');}catch(e){if(id===seq)$('result').textContent=tr('Verification failed: ','Ошибка проверки: ')+e.message;}finally{if(id===seq){$('verify').disabled=false;$('file').value='';}}};labels();
+</script></html>

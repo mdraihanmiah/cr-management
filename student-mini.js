@@ -5,6 +5,7 @@ const card=(title,lines=[],body="")=>{const c=node("article",undefined,"preview-
 const translations={"Present":"Присутствовал","Absent":"Отсутствовал","Late":"Опоздал","Excused":"Уважительная причина","Medical Leave":"Больничный","Not recorded":"Не отмечено","Class":"Занятие","Presentations":"Презентации","Attendance not recorded":"Посещаемость не отмечена","Pending":"Ожидает","Overdue":"Просрочено","Awaiting approval":"На проверке","Rejected":"Отклонено","Completed":"Выполнено","Approved":"Одобрено","Open":"Открыто","Closed":"Закрыто","In progress":"В работе","Reversed":"Отменено","General":"Общее","Replied":"Ответ получен","Resolved":"Решено","Normal":"Обычное","Urgent":"Срочное","Important":"Важное","Lecture":"Лекция","Practice":"Практика","Personal Academic Report":"Личный академический отчёт","Group":"Группа","Semester":"Семестр","Subject":"Предмет","Required":"Требуется","Not configured":"Не настроено","Deadline":"Срок","Date":"Дата","Attendance":"Посещаемость","Task":"Задание","State":"Статус"};
 const tr=(a,b)=>$("lang").value==="ru"?b:a,crT=x=>tr(x,translations[x]||x);
 const labels={performance:["My Performance","Моя успеваемость"],tasks:["My Tasks","Мои задания"],notices:["Announcements","Объявления"],schedule:["Class Schedule","Расписание"]};
+let correctionOpen=false,correctionNotice=false;
 let data=null,report=null,pdfLaunch=null,view=new URLSearchParams(location.search).get("tab"),state="loading",selectedDay=null,expiresAt=0,expiryTimer=null,launchData=null,launchBusy=false,writeBusy=false;
 const pendingWrites=new Map(), mutating=new Set(["read","support","correction","question","submit","share"]);
 const online=()=>typeof navigator==="undefined"||navigator.onLine!==false;
@@ -53,13 +54,14 @@ async function fetchJSON(options,timeoutMs){
 }
 function sessionValid(){return !!data&&Date.now()<expiresAt}
 function networkMessage(){if(data){status.hidden=online();status.textContent=online()?"":tr("Offline · Showing last loaded records. Reconnect before sending changes.","Нет сети · Показаны последние загруженные данные. Подключитесь для отправки изменений.")}else if(!launchBusy)render()}
+function requestUuid(){if(typeof crypto.randomUUID==="function")return crypto.randomUUID();const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const h=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");return h.slice(0,8)+"-"+h.slice(8,12)+"-"+h.slice(12,16)+"-"+h.slice(16,20)+"-"+h.slice(20)}
 const sessionApi=async(action,values={},file=null)=>{
  if(!sessionValid()){expire();throw Error(tr("Session expired. Open the bot again.","Сессия истекла. Откройте бота снова."))}
  if(!online())throw Error(tr("You are offline. Reconnect and try again. Nothing was sent.","Нет сети. Подключитесь и повторите. Ничего не отправлено."))
  if(file&&(file.size>5242880||!file.size||await file.slice(0,5).text()!=="%PDF-"))throw Error(tr("Select a valid PDF up to 5 MB.","Выберите корректный PDF до 5 МБ."))
  if(!sessionValid()){expire();throw Error(tr("Session expired. Reopen the bot.","Сессия истекла. Откройте бота снова."))}
  const signature=mutating.has(action)&&!file?JSON.stringify([action,values]):null;
- const request=signature&&pendingWrites.get(signature)||crypto.randomUUID();
+ const request=signature&&pendingWrites.get(signature)||requestUuid();
  if(signature){if(pendingWrites.size>=50&&!pendingWrites.has(signature))throw Error(tr("Too many unresolved requests. Reopen the Mini App.","Слишком много незавершённых запросов. Откройте мини-приложение снова."));pendingWrites.set(signature,request)}
  const input={action,data:values,request,language:$("lang").value,session:data.downloadSession};
  const headers={apikey:publicKey};let body=JSON.stringify(input);
@@ -77,29 +79,40 @@ const sessionApi=async(action,values={},file=null)=>{
  if(signature)pendingWrites.delete(signature);
  return result
 };
-function expire(){clearTimeout(expiryTimer);expiresAt=0;data=report=pdfLaunch=launchData=null;pendingWrites.clear();state="expired";root.replaceChildren();tabs.hidden=root.hidden=$("identity").hidden=true;$("identity").textContent="";status.hidden=false;render()}
+function expire(){correctionOpen=correctionNotice=false;clearTimeout(expiryTimer);expiresAt=0;data=report=pdfLaunch=launchData=null;pendingWrites.clear();state="expired";root.replaceChildren();tabs.hidden=root.hidden=$("identity").hidden=true;$("identity").textContent="";status.hidden=false;render()}
 async function reloadData(){const r=await sessionApi("refresh");if(!sessionValid())return;const built=crAcademicReport.build(r);if(r.student.id!==data.student.id||r.downloadSession!==data.downloadSession){expire();throw Error(tr("Session changed. Reopen the bot.","Сессия изменилась. Откройте бота снова."))}report=built;data=r;render()}
 function panel(a,b){const x=node("details",undefined,"preview-card");x.append(node("summary",tr(a,b)));root.append(x);return x}
 function field(parent,title,type="text",max=1500){const label=node("label",title),x=node("input");x.type=type;if(type==="file")x.accept="application/pdf";else x.maxLength=max;label.append(x);parent.append(label);return x}
-function act(parent,title,fn){
- const b=node("button",title),note=node("small");note.setAttribute("role","status");parent.append(b,note);
- b.onclick=async()=>{if(b.disabled)return;b.disabled=true;note.textContent="…";try{const result=await fn();if(!data)return;if(result===true){note.textContent=tr("Saved","Сохранено");try{await reloadData();if(data)root.prepend(node("p",tr("Saved","Сохранено")))}catch{note.textContent=tr("Saved. Refresh to see changes.","Сохранено. Обновите страницу.")}return}note.textContent=result||""}catch(e){note.textContent=e.name==="TimeoutError"?tr("Refresh to check the result.","Обновите страницу для проверки."):e.message}finally{b.disabled=false}}
+function act(parent,title,fn,successText=null){
+ const b=node("button",title),note=node("p",undefined,"pd-meta");b.type="button";note.setAttribute("role","status");note.setAttribute("aria-live","polite");parent.append(b,note);
+ b.onclick=async()=>{if(b.disabled)return;b.disabled=true;note.textContent="…";try{const result=await fn();if(!data)return;if(result===true){note.textContent=successText||tr("Saved","Сохранено");try{await reloadData();if(data&&!successText)root.prepend(node("p",tr("Saved","Сохранено")))}catch{note.textContent=tr("Saved. Refresh to see changes.","Сохранено. Обновите страницу.")}return}note.textContent=result||""}catch(e){note.textContent=e.name==="TimeoutError"?tr("Refresh to check the result.","Обновите страницу для проверки."):e.message}finally{b.disabled=false}}
 }
-function write(box,title,action,get,file){act(box,title,async()=>{if(writeBusy)throw Error(tr("Another request is being saved. Please wait.","Другой запрос сохраняется. Подождите."));const v=get(),f=file?.files?.[0];if("message" in v&&!v.message.trim()&&!(action==="submit"&&f))throw Error(tr("Enter a message.","Введите сообщение."));writeBusy=true;try{const result=await sessionApi(action,v,f);if(result?.ok!==true)throw Error(tr("No save confirmation. Refresh before retrying.","Нет подтверждения сохранения. Обновите данные."));return true}finally{writeBusy=false}})}
+function write(box,title,action,get,file,onSaved=null,successText=null){act(box,title,async()=>{if(writeBusy)throw Error(tr("Another request is being saved. Please wait.","Другой запрос сохраняется. Подождите."));const v=get(),f=file?.files?.[0];if("message" in v&&!v.message.trim()&&!(action==="submit"&&f))throw Error(tr("Enter a message.","Введите сообщение."));writeBusy=true;try{const result=await sessionApi(action,v,f);if(result?.ok!==true)throw Error(tr("No save confirmation. Refresh before retrying.","Нет подтверждения сохранения. Обновите данные."));if(onSaved)onSaved();return true}finally{writeBusy=false}},successText)}
 function link(box,label,url){try{const u=new URL(url);if(u.protocol!=="https:"||u.username||u.password)return;const a=node("a",label);a.href=u.href;a.rel="noopener noreferrer";a.target="_blank";box.append(a)}catch{}}
+function correctionPanel(){
+ const box=panel("Record Correction Request","Запрос на исправление посещаемости");box.open=correctionOpen;box.ontoggle=()=>{correctionOpen=box.open};
+ if(correctionNotice){const confirmation=node("p",tr("✅ Request sent. Pending CR review; attendance is unchanged until approval.","✅ Запрос отправлен. Ожидает проверки старостой; посещаемость не меняется до подтверждения."));confirmation.setAttribute("role","status");box.append(confirmation)}
+ box.append(node("small",tr("Choose a class marked Absent, explain why it should be Present, then send the request.","Выберите пропущенное занятие, укажите причину и отправьте запрос на исправление.")));
+ const eligible=data.sessions.filter(s=>data.attendance.some(a=>a.session_id===s.id&&a.status==="Absent")&&!data.corrections.some(c=>c.session_id===s.id&&c.decision==="Pending"));
+ if(eligible.length){
+  const sel=node("select");sel.setAttribute("aria-label",tr("Choose an absent class","Выберите пропущенное занятие"));sel.append(new Option(tr("Select an absent class","Выберите занятие"),""));
+  for(const s of eligible)sel.append(new Option((data.subjects.find(x=>x.id===s.subject_id)?.name||"")+" · "+s.class_date+" · "+tr("Class","Занятие")+" "+s.session_number,s.id));box.append(sel);
+  const label=node("label",tr("Reason (required)","Причина (обязательно)")),reason=node("textarea");reason.rows=3;reason.maxLength=1500;reason.placeholder=tr("Explain the attendance mistake","Объясните ошибку посещаемости");label.append(reason);box.append(label);
+  write(box,tr("Send correction request","Отправить запрос на исправление"),"correction",()=>{correctionOpen=true;if(!sel.value)throw Error(tr("Select an absent class first.","Сначала выберите пропущенное занятие."));if(!reason.value.trim())throw Error(tr("Enter the reason before sending.","Укажите причину перед отправкой."));return {id:sel.value,message:reason.value.trim()}},null,()=>{correctionNotice=true;correctionOpen=true},tr("Request sent. Pending CR review.","Запрос отправлен. Ожидает проверки."));
+ }else box.append(node("p",tr("No absent classes available for a new correction request.","Нет пропущенных занятий для нового запроса.")));
+ box.append(node("strong",tr("Correction history","История запросов")));
+ if(!data.corrections.length)box.append(node("small",tr("No correction requests yet.","Запросов пока нет.")));
+ for(const c of data.corrections){const s=data.sessions.find(a=>a.id===c.session_id),subject=data.subjects.find(x=>x.id===s?.subject_id)?.name;box.append(card((subject||"")+" · "+(s?.class_date||"")+" · "+crT(c.decision),[c.reason,c.decision_note]))}
+}
 function contacts(){
- const box=panel("My Subjects & Teachers","Предметы и преподаватели");
- for(const t of data.teachers||[])box.append(card(t.subject,[t.name,t.email,t.phone,t.telegram,t.office,t.hours]));
- if(!data.teachers?.length)for(const s of data.subjects)box.append(card(s.name,[s.teacher]));
- const help=panel("Contact CR & correction requests","Связь со старостой и исправления");
+ const help=panel("Contact CR / Presentation Request","Связь со старостой / запрос по презентации");
  const subject=node("select");for(const [v,a,b] of [["General","General","Общий вопрос"],["Performance","Presentation team claim","Участие в презентации"],["Technical","Technical","Технический вопрос"]])subject.append(new Option(tr(a,b),v));
  help.append(subject);const msg=field(help,tr("Question or presentation details","Вопрос или сведения о презентации"));
  write(help,tr("Send to CR","Отправить старосте"),"support",()=>({category:subject.value,message:msg.value}));
- const sel=node("select");
- for(const s of data.sessions){if(!data.attendance.some(a=>a.session_id===s.id&&a.status==="Absent")||data.corrections.some(c=>c.session_id===s.id&&c.decision==="Pending"))continue;sel.append(new Option(s.class_date+" · "+s.session_number+" · "+data.subjects.find(x=>x.id===s.subject_id)?.name,s.id))}
- if(sel.options.length){help.append(node("p",tr("Request Absent → Present","Запросить исправление пропуска")),sel);const reason=field(help,tr("Reason","Причина"));write(help,tr("Request correction","Запросить исправление"),"correction",()=>({id:sel.value,message:reason.value}))}
- for(const c of data.corrections){const s=data.sessions.find(a=>a.id===c.session_id);help.append(card((s?.class_date||"")+" · "+crT(c.decision),[c.reason,c.decision_note]))}
  for(const r of data.support||[])help.append(card(r.message,[crT(r.status),r.reply]));
+ const box=panel("My Subjects & Teachers","Предметы и преподаватели");
+ for(const t of data.teachers||[])box.append(card(t.subject,[t.name,t.email,t.phone,t.telegram,t.office,t.hours]));
+ if(!data.teachers?.length)for(const s of data.subjects)box.append(card(s.name,[s.teacher]));
 }
 function library(){
  const lib=panel("Study Materials Library","Учебные материалы");
@@ -139,7 +152,7 @@ function render(){
  for(const b of tabs.querySelectorAll("button")){b.textContent=tr(...labels[b.dataset.tab]);b.classList.toggle("active",b.dataset.tab===view);b.setAttribute("aria-pressed",String(b.dataset.tab===view));}
  if(!data||!report){status.hidden=false;status.textContent=message();if(launchData&&!launchBusy&&["offline","unavailable"].includes(state)){const retry=node("button",tr("Retry connection","Повторить подключение"));retry.onclick=start;status.append(retry)}return;}
  networkMessage();$("identity").textContent=data.student.name;$("identity").hidden=false;tabs.hidden=false;root.hidden=false;root.replaceChildren();
- if(view==="performance"){modernReport(root,report,report.combined);const d=node("div",undefined,"pd-download"),csv=node("button",tr("Download report (CSV)","Скачать отчёт (CSV)")),pdf=node("button",tr("Download PDF","Скачать PDF"));csv.onclick=()=>{if(!sessionValid()){expire();return;}const text=crAcademicReport.rows(report,crT).map(r=>r.map(crAcademicReport.csvCell).join(",")).join("\r\n"),url=URL.createObjectURL(new Blob(["\ufeff"+text],{type:"text/csv;charset=utf-8"})),a=node("a");a.href=url;a.download="semester-3-personal-report.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)};d.append(csv);root.append(d);
+ if(view==="performance"){correctionPanel();modernReport(root,report,report.combined);const d=node("div",undefined,"pd-download"),csv=node("button",tr("Download report (CSV)","Скачать отчёт (CSV)")),pdf=node("button",tr("Download PDF","Скачать PDF"));csv.onclick=()=>{if(!sessionValid()){expire();return;}const text=crAcademicReport.rows(report,crT).map(r=>r.map(crAcademicReport.csvCell).join(",")).join("\r\n"),url=URL.createObjectURL(new Blob(["\ufeff"+text],{type:"text/csv;charset=utf-8"})),a=node("a");a.href=url;a.download="semester-3-personal-report.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)};d.append(csv);root.append(d);
  act(d,tr("Download PDF","Скачать PDF"),async()=>{
  const api=window.Telegram?.WebApp;
  if(!sessionValid()){expire();return;}if(!online()||!api?.downloadFile||!api.isVersionAtLeast?.("8.0")){await crReportPDF.save(report,$("lang").value);return tr("If no file appears, use Send PDF to chat.","Если файла нет, отправьте PDF в чат.")}

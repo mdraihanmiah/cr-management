@@ -116,3 +116,6 @@ Student access remains closed until explicit launch approval. Reminders default 
 
 ## Hide Law Studies from student-facing performance (20 Dec 2026)
 - Law Studies remains in semester 3 admin attendance, source reports and class schedule; student performance snapshot, preview, report downloads and bot text performance exclude it, with attendance totals recalculated across four visible subjects. No existing records or student access changed.
+
+## Student correction request UX (20 Dec 2026)
+- Student portal v8 places a separate, visible Record Correction Request section before performance cards, with required class/reason, explicit validation, safe request ID generation for older WebViews, in-place Pending CR review confirmation and history. General/presentation requests remain separate under Contact CR. No automatic attendance approval. UI simulated clicks, retry, offline and pending history tests passed; service-role SQL correction transaction tested and rolled back. Real student device retest pending.

@@ -2,6 +2,7 @@
 (()=>{
  const root=$('previewContent'),status=$('previewStatus'),tabs=$('previewTabs'),select=$('previewStudent');
  const initialTab=new URLSearchParams(location.search).get('tab');
+ let assistantRequested=initialTab==='assistant';
  let view=['performance','tasks','notices','schedule'].includes(initialTab)?initialTab:'performance',generation=0,reportCache=null,previewDate=moscowDay();
  const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
  const authOk=()=>!!token&&navigator.onLine!==false;
@@ -217,7 +218,9 @@
  async function performance(c){
    const result=await loadAcademicReport(c);if(!result||!valid(c))return;
    const {data,report,combined}=result;
-   root.append(digitalTwin(c,report),academicAssistant(c,report));
+   const assistant=academicAssistant(c,report);
+   root.append(digitalTwin(c,report),assistant);
+   if(assistantRequested){assistantRequested=false;assistant.open=true;assistant.scrollIntoView?.({block:'start'});}
    modernReport(root,report,combined);
    const downloadRow=node('div',undefined,'pd-download');
    const downloadAction=(label,format)=>{const b=button(label,async()=>{if(!valid(c))return;for(const control of downloadRow.querySelectorAll('button'))control.disabled=true;try{await exportReport(c,format,report,downloadRow)}finally{if(valid(c))for(const control of downloadRow.querySelectorAll('button'))control.disabled=false}});crLabel(b,label);return b};
@@ -337,9 +340,13 @@
  function repaintPicker(){studentList.replaceChildren();if(!authOk()||$('studentPreview').hidden)return;const q=search.value.trim().toLocaleLowerCase();const people=reportRoster.filter(x=>x.name.toLocaleLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name));selectedLabel.textContent=reportRoster.find(x=>x.id===select.value)?.name||tr('Select student','Выберите студента');for(const x of people){const b=button('',()=>{select.value=x.id;picker.open=false;search.value='';repaintPicker();render()});b.className='pd-student-option';b.setAttribute('aria-pressed',String(x.id===select.value));const initials=x.name.trim().split(/\s+/).slice(0,2).map(p=>p[0]||'').join('').toLocaleUpperCase();b.append(node('span',initials,'pd-avatar'),node('span',x.name),node('span','›','pd-arrow'));studentList.append(b);}if(!people.length)studentList.append(node('p',tr('No matching students','Студенты не найдены'),'pd-meta'));}
  search.addEventListener('input',repaintPicker);
  $('pdBack').onclick=()=>showTab('Home');
+ const quickAssistant=$('quickAcademicAssistant');
+ const labelAssistant=()=>{if(quickAssistant)quickAssistant.textContent=tr('Academic Assistant · Beta','Учебный помощник · Бета');};
+ labelAssistant();document.addEventListener('cr-language-change',labelAssistant);
+ if(quickAssistant)quickAssistant.onclick=()=>{if(!authOk())return;assistantRequested=true;view='performance';showTab('StudentPreview');};
  $('quickStudentPreview').onclick=()=>showTab('StudentPreview');tabs.onclick=e=>{const v=e.target.closest('button')?.dataset.preview;if(v){view=v;render();}};select.onchange=()=>{reportCache=null;repaintPicker();render()};
  window.openStudentPreview=()=>{if(authOk()&&new URLSearchParams(location.search).get('view')==='student-preview')document.body.classList.add('pd-mini-mode');const prior=select.value;select.replaceChildren(new Option(crT('Choose student'),''),...reportRoster.map(s=>new Option(s.name,s.id)));if(reportRoster.some(s=>s.id===prior))select.value=prior;search.value='';picker.open=!select.value;repaintPicker();reportCache=null;render();};
- window.clearStudentPreview=()=>{document.body.classList.remove('pd-mini-mode');generation++;reportCache=null;view='performance';select.replaceChildren();studentList.replaceChildren();search.value='';selectedLabel.textContent=tr('Select student','Выберите студента');picker.open=false;root.replaceChildren();say('');};
+ window.clearStudentPreview=()=>{document.body.classList.remove('pd-mini-mode');generation++;reportCache=null;view='performance';assistantRequested=false;select.replaceChildren();studentList.replaceChildren();search.value='';selectedLabel.textContent=tr('Select student','Выберите студента');picker.open=false;root.replaceChildren();say('');};
  $('previewRefresh').onclick=()=>{repaintPicker();render()};
  document.addEventListener('cr-language-change',()=>{if(!$('studentPreview').hidden&&authOk()){repaintPicker();render();}});
  window.addEventListener('offline',()=>{if(!$('studentPreview').hidden){generation++;reportCache=null;studentList.replaceChildren();select.replaceChildren();search.value='';selectedLabel.textContent=tr('Select student','Выберите студента');root.replaceChildren();say(crT('Connect and sign in online to preview student data.'));}});

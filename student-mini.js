@@ -49,8 +49,8 @@ if(!Object.hasOwn(labels,view))view="performance";
    item.append(detail,request);list.append(item);
   }
   root.append(list);
-  const legend=node('div',undefined,'pd-legend');for(const [label,conf] of Object.entries(statusStyle)){const x=node('span'),dot=node('i');dot.style.color=conf[2];x.append(dot,document.createTextNode(crT(label)));legend.append(x);}root.append(legend);
-  root.append(node('small',tr('Present and Late count as attended. Excused, Medical Leave and unmarked classes are excluded.','Присутствие и опоздание засчитываются. Уважительные причины, больничные и неотмеченные занятия исключены.'),'pd-meta'));
+  const legendCard=node('div',undefined,'pd-legend-card'),legend=node('div',undefined,'pd-legend');for(const [label,conf] of Object.entries(statusStyle)){const x=node('span',undefined,'pd-legend-chip '+(conf[0]||'pd-unrecorded')),dot=node('i');dot.style.color=conf[2];x.append(dot,document.createTextNode(crT(label)));legend.append(x);}legendCard.append(legend);
+  legendCard.append(node('small',tr('Present and Late count as attended. Excused, Medical Leave and unmarked classes are excluded.','Присутствие и опоздание засчитываются. Уважительные причины, больничные и неотмеченные занятия исключены.'),'pd-meta pd-legend-note'));root.append(legendCard);
  }
 
 async function fetchJSON(options,timeoutMs){
@@ -93,15 +93,20 @@ const sessionApi=async(action,values={},file=null)=>{
 function expire(){correctionOpen=correctionNotice=false;clearTimeout(expiryTimer);expiresAt=0;data=report=pdfLaunch=launchData=null;pendingWrites.clear();state="expired";root.replaceChildren();tabs.hidden=root.hidden=$("identity").hidden=true;$("identity").textContent="";status.hidden=false;render()}
 async function reloadData(){const r=await sessionApi("refresh");if(!sessionValid())return;const built=crAcademicReport.build(r);if(r.student.id!==data.student.id||r.downloadSession!==data.downloadSession){expire();throw Error(tr("Session changed. Reopen the bot.","Сессия изменилась. Откройте бота снова."))}report=built;data=r;render()}
 function panel(a,b){const x=node("details",undefined,"preview-card");x.append(node("summary",tr(a,b)));root.append(x);return x}
+const uiPaths={performance:"M3 3v18h18M8 16v-5m5 5V6m5 10v-8",tasks:"M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10",notices:"M3 11v4a2 2 0 0 0 2 2h3l3 5h3l-2-5 8 3V4L8 9H5a2 2 0 0 0-2 2zm5-2v8m12-6h2",schedule:"M5 5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2-3v6m10-6v6M3 11h18M7 15h2m4 0h2m-8 4h2",correction:"M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M15 5l4 4M10 15l1-5L19 2l4 4-8 8-5 1z",contact:"M21 11a9 9 0 0 1-9 9 9 9 0 0 1-4-.9L3 21l1.9-5A9 9 0 1 1 21 11z",subjects:"M3 3h5v18H3zM10 3h5v18h-5zM16 5l4-1 3 16-4 1zM4 7h3m4 0h3",pdf:"M6 3h8l5 5v13H6zM14 3v6h5M9 13h7m-7 4h7",send:"M22 2 7 12l-5-3L22 2zm0 0-7 20-3-7L22 2M7 12l5 3",refresh:"M20 7a9 9 0 1 0 1 10M20 2v5h-5"};
+function uiIcon(kind){if(!document.createElementNS)return node("span",undefined,"pd-ui-icon");const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("class","pd-ui-icon");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");svg.setAttribute("stroke-width","1.8");svg.setAttribute("stroke-linecap","round");svg.setAttribute("stroke-linejoin","round");const p=document.createElementNS("http://www.w3.org/2000/svg","path");p.setAttribute("d",uiPaths[kind]||uiPaths.performance);svg.append(p);return svg}
+function iconButton(b,kind){const label=b.textContent;b.textContent="";b.append(uiIcon(kind),node("span",label));return b}
+function styleActionPanel(box,kind,subtitle){box.className+=" pd-action-panel pd-action-"+kind;const summary=box.querySelector("summary"),title=summary.textContent,copy=node("span",undefined,"pd-action-copy");copy.append(node("strong",title),node("small",subtitle));summary.textContent="";summary.append(uiIcon(kind),copy)}
 function field(parent,title,type="text",max=1500){const label=node("label",title),x=node("input");x.type=type;if(type==="file")x.accept="application/pdf";else x.maxLength=max;label.append(x);parent.append(label);return x}
 function act(parent,title,fn,successText=null){
  const b=node("button",title),note=node("p",undefined,"pd-meta");b.type="button";note.setAttribute("role","status");note.setAttribute("aria-live","polite");parent.append(b,note);
  b.onclick=async()=>{if(b.disabled)return;b.disabled=true;note.textContent="…";try{const result=await fn();if(!data)return;if(result===true){note.textContent=successText||tr("Saved","Сохранено");try{await reloadData();if(data&&!successText)root.prepend(node("p",tr("Saved","Сохранено")))}catch{note.textContent=tr("Saved. Refresh to see changes.","Сохранено. Обновите страницу.")}return}note.textContent=result||""}catch(e){note.textContent=e.name==="TimeoutError"?tr("Refresh to check the result.","Обновите страницу для проверки."):e.message}finally{b.disabled=false}}
+ return b;
 }
 function write(box,title,action,get,file,onSaved=null,successText=null){act(box,title,async()=>{if(writeBusy)throw Error(tr("Another request is being saved. Please wait.","Другой запрос сохраняется. Подождите."));const v=get(),f=file?.files?.[0];if("message" in v&&!v.message.trim()&&!(action==="submit"&&f))throw Error(tr("Enter a message.","Введите сообщение."));writeBusy=true;try{const result=await sessionApi(action,v,f);if(result?.ok!==true)throw Error(tr("No save confirmation. Refresh before retrying.","Нет подтверждения сохранения. Обновите данные."));if(onSaved)onSaved();return true}finally{writeBusy=false}},successText)}
 function link(box,label,url){try{const u=new URL(url);if(u.protocol!=="https:"||u.username||u.password)return;const a=node("a",label);a.href=u.href;a.rel="noopener noreferrer";a.target="_blank";box.append(a)}catch{}}
 function correctionPanel(){
- const box=panel("Record Correction Request","Запрос на исправление посещаемости");box.className="preview-card pd-correction-panel";box.open=correctionOpen;box.ontoggle=()=>{correctionOpen=box.open};
+ const box=panel("Record Correction Request","Запрос на исправление посещаемости");box.className="preview-card pd-correction-panel";styleActionPanel(box,"correction",tr("Request attendance correction for a recorded class","Запросить исправление посещаемости за занятие"));box.open=correctionOpen;box.ontoggle=()=>{correctionOpen=box.open};
  const pending=data.corrections.filter(c=>c.decision==="Pending");
  if(correctionNotice){const confirmation=node("p",tr("✅ Request received. Pending CR review; attendance is unchanged until approval.","✅ Запрос получен. Ожидает проверки старостой; посещаемость не меняется до подтверждения."));confirmation.setAttribute("role","status");box.append(confirmation)}
  box.append(node("small",tr("Choose a recorded class, select the correct status, and explain the mistake. CR must approve before attendance changes.","Выберите занятие, правильный статус и укажите причину. Изменения вступят в силу после проверки старостой.")));
@@ -121,12 +126,12 @@ function correctionPanel(){
  for(const c of data.corrections){const s=data.sessions.find(a=>a.id===c.session_id),subject=data.subjects.find(x=>x.id===s?.subject_id)?.name;box.append(card((subject||"")+" · "+(s?.class_date||"")+" · "+tr("Class","Занятие")+" "+(s?.session_number||"")+" · "+crT(c.decision),[c.old_status&&c.requested_status?crT(c.old_status)+" → "+crT(c.requested_status):"",c.reason,c.decision_note,c.created_at?new Date(c.created_at).toLocaleString($("lang").value==="ru"?"ru-RU":"en-GB",{timeZone:"Europe/Moscow"}):""]))}
 }
 function contacts(){
- const help=panel("Contact CR / Presentation Request","Связь со старостой / запрос по презентации");
+ const help=panel("Contact Representative","Связаться со старостой");styleActionPanel(help,"contact",tr("Message your class representative or request presentation credit","Написать старосте или отправить запрос по презентации"));
  const subject=node("select");for(const [v,a,b] of [["General","General","Общий вопрос"],["Performance","Presentation team claim","Участие в презентации"],["Technical","Technical","Технический вопрос"]])subject.append(new Option(tr(a,b),v));
  help.append(subject);const msg=field(help,tr("Question or presentation details","Вопрос или сведения о презентации"));
  write(help,tr("Send to CR","Отправить старосте"),"support",()=>({category:subject.value,message:msg.value}));
  for(const r of data.support||[])help.append(card(r.message,[crT(r.status),r.reply]));
- const box=panel("My Subjects & Teachers","Предметы и преподаватели");
+ const box=panel("My Subjects & Teachers","Предметы и преподаватели");styleActionPanel(box,"subjects",tr("View courses, instructors, and class requirements","Предметы, преподаватели и требования к занятиям"));
  for(const t of data.teachers||[])box.append(card(t.subject,[t.name,t.email,t.phone,t.telegram,t.office,t.hours]));
  if(!data.teachers?.length)for(const s of data.subjects)box.append(card(s.name,[s.teacher]));
 }
@@ -165,20 +170,20 @@ function message(){
 }
 function render(){
  document.documentElement.lang=$("lang").value;$("heading").textContent="Moscow Poly | 251-623";
- for(const b of tabs.querySelectorAll("button")){b.textContent=tr(...labels[b.dataset.tab]);b.classList.toggle("active",b.dataset.tab===view);b.setAttribute("aria-pressed",String(b.dataset.tab===view));}
+ for(const b of tabs.querySelectorAll("button")){b.textContent=tr(...labels[b.dataset.tab]);iconButton(b,b.dataset.tab);b.classList.toggle("active",b.dataset.tab===view);b.setAttribute("aria-pressed",String(b.dataset.tab===view));}
  if(!data||!report){status.hidden=false;status.textContent=message();if(launchData&&!launchBusy&&["offline","unavailable"].includes(state)){const retry=node("button",tr("Retry connection","Повторить подключение"));retry.onclick=start;status.append(retry)}return;}
  const identity=$("identity"),profile=node("span",undefined,"pd-profile-row"),initials=String(data.student.name||"").trim().split(/\s+/).slice(0,2).map(p=>p[0]||"").join("").toUpperCase(),info=node("span",undefined,"pd-profile-text"),chips=node("span",undefined,"pd-profile-chips");
  profile.append(node("span",initials,"pd-avatar"),info);info.append(node("strong",data.student.name),node("span",tr("Group 251-623 · Semester 3","Группа 251-623 · Семестр 3"),"pd-profile-subtitle"));chips.append(node("span",undefined,"pd-connection"),node("span",tr("Private student account","Личный кабинет"),"pd-profile-role"));identity.replaceChildren(profile,chips);identity.hidden=false;networkMessage();tabs.hidden=false;root.hidden=false;root.replaceChildren();
- if(view==="performance"){modernReport(root,report,report.combined);correctionPanel();const d=node("div",undefined,"pd-download"),csv=node("button",tr("Download report (CSV)","Скачать отчёт (CSV)")),pdf=node("button",tr("Download PDF","Скачать PDF"));csv.onclick=()=>{if(!sessionValid()){expire();return;}const text=crAcademicReport.rows(report,crT).map(r=>r.map(crAcademicReport.csvCell).join(",")).join("\r\n"),url=URL.createObjectURL(new Blob(["\ufeff"+text],{type:"text/csv;charset=utf-8"})),a=node("a");a.href=url;a.download="semester-3-personal-report.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)};d.append(csv);root.append(d);
- act(d,tr("Download PDF","Скачать PDF"),async()=>{
+ if(view==="performance"){modernReport(root,report,report.combined);correctionPanel();const d=node("div",undefined,"pd-download pd-reports-download"),csv=node("button",tr("Download report (CSV)","Скачать отчёт (CSV)")),pdf=node("button",tr("Download PDF","Скачать PDF"));d.append(node("h3",tr("Reports & downloads","Отчёты и загрузки"),"pd-reports-title"));csv.onclick=()=>{if(!sessionValid()){expire();return;}const text=crAcademicReport.rows(report,crT).map(r=>r.map(crAcademicReport.csvCell).join(",")).join("\r\n"),url=URL.createObjectURL(new Blob(["\ufeff"+text],{type:"text/csv;charset=utf-8"})),a=node("a");a.href=url;a.download="semester-3-personal-report.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)};iconButton(csv,"performance");d.append(csv);root.append(d);
+ const downloadButton=act(d,tr("Download PDF","Скачать PDF"),async()=>{
  const api=window.Telegram?.WebApp;
  if(!sessionValid()){expire();return;}if(!online()||!api?.downloadFile||!api.isVersionAtLeast?.("8.0")){await crReportPDF.save(report,$("lang").value);return tr("If no file appears, use Send PDF to chat.","Если файла нет, отправьте PDF в чат.")}
  const r=await sessionApi("download"),url=new URL(r.url);
  if(url.origin!=="https://brfsrtjajvisnuvfzdhp.supabase.co"||url.pathname!=="/functions/v1/cr-admin-pdf-send"||!url.searchParams.has("download"))throw Error("PDF");
  const ok=await new Promise((resolve,reject)=>{const t=setTimeout(()=>resolve(false),30000);try{api.downloadFile({url:url.href,file_name:"semester-3-personal-report.pdf"},v=>{clearTimeout(t);resolve(v)})}catch(e){clearTimeout(t);reject(e)}});
  return ok?tr("Download accepted","Загрузка подтверждена"):tr("No confirmation. Use Send PDF to chat.","Нет подтверждения. Отправьте PDF в чат.")});
- act(d,tr("Send PDF to chat","Отправить PDF в чат"),async()=>{if(!(await sessionApi("send")).sent)throw Error("PDF");return tr("Sent to your private Telegram chat","Отправлено в личный чат")});
- contacts()}
+ iconButton(downloadButton,"pdf");const sendButton=act(d,tr("Send PDF to chat","Отправить PDF в чат"),async()=>{if(!(await sessionApi("send")).sent)throw Error("PDF");return tr("Sent to your private Telegram chat","Отправлено в личный чат")});
+ iconButton(sendButton,"send");contacts()}
 
 
 
@@ -187,7 +192,7 @@ function render(){
  if(view==="tasks")tasks();
  if(view==="notices")notices();
  if(view==="schedule"){const date=node("input");date.type="date";date.value=selectedDay||data.asOf;date.setAttribute("aria-label",tr("Class date","Дата занятий"));const list=node("div",undefined,"resource-list");function show(){list.replaceChildren();for(const s of data.schedule.filter(x=>x.class_date===date.value)){const c=card(tr(s.subject_en,s.subject_ru||s.subject_en),[s.start_time.slice(0,5)+" – "+s.end_time.slice(0,5)+" · "+crT(s.class_type),s.location,s.teacher]);try{const u=new URL(s.webinar_url);if(u.protocol==="https:"&&!u.username&&!u.password){const a=node("a",tr("Open webinar","Открыть вебинар"));a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";c.append(a)}}catch{}list.append(c);}if(!list.childElementCount)list.append(node("p",tr("No classes for this date.","Нет занятий на эту дату.")));}date.onchange=()=>{selectedDay=date.value;show()};const controls=node("div",undefined,"pd-download");for(const [label,fn] of [[tr("Today","Сегодня"),()=>data.asOf],[tr("Next class day","Следующий учебный день"),()=>data.schedule.map(x=>x.class_date).filter(d=>d>date.value).sort()[0]]]){const b=node("button",label);b.type="button";b.onclick=()=>{const next=fn();if(next){date.value=selectedDay=next;show()}else{const note=node("small",tr("No later classes in the imported schedule.","В расписании нет более поздних занятий."));if(!controls.querySelector("small"))controls.append(note)}};controls.append(b)}root.append(date,controls,list);show();}
- act(root,tr("Refresh","Обновить"),reloadData);
+ const refreshButton=act(root,tr("Refresh","Обновить"),reloadData);if(view==="performance"){refreshButton.className="pd-performance-refresh";iconButton(refreshButton,"refresh")}
 }
 $("lang").onchange=()=>{try{localStorage.setItem("cr-student-language",$("lang").value)}catch{}render()};
  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&data&&Date.now()>=expiresAt)expire()});

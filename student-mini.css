@@ -124,3 +124,40 @@ body.cr-student-redesign{background:#0d1521;color:#eef3f8;font:15px/1.45 system-
 .cr-student-redesign #studentPreview .preview-grid button.active::after{content:'';position:absolute;top:0;left:8%;right:8%;height:2px;background:#67d8e7;box-shadow:0 0 10px #67d8e7aa}
 html[lang=ru] .cr-student-redesign #studentPreview .preview-grid button>span{white-space:normal;overflow-wrap:anywhere}
 @media(min-width:480px){.cr-student-redesign #studentPreview .pd-legend{font-size:13px}.cr-student-redesign #studentPreview .pd-action-copy strong{font-size:16px}.cr-student-redesign #studentPreview .pd-action-copy small{font-size:13px}.cr-student-redesign #studentPreview .pd-reports-download button{font-size:14px}}
+
+/* Searchable correction-class selector — scoped to the correction form. */
+.cr-student-redesign #studentPreview .pd-correction-panel .pd-class-trigger{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;background:#142230;color:#edf4fa;border:1px solid #405469;border-radius:8px;padding:10px;font-size:15px;text-align:left;overflow-wrap:anywhere}
+.cr-student-redesign #studentPreview .pd-class-trigger>span:first-child{min-width:0;flex:1}
+.cr-student-redesign #studentPreview .pd-class-trigger-arrow{color:#c1d9e6;font-size:21px;line-height:1;flex:none}
+.cr-student-redesign #studentPreview .pd-class-trigger[aria-expanded=true]{border-color:#2585b9;box-shadow:0 0 0 2px #2585b966}
+.cr-student-redesign #studentPreview .pd-class-dialog:not([open]){display:none!important}
+.cr-student-redesign #studentPreview .pd-correction-panel .pd-class-dialog[open]{position:fixed;inset:0;display:flex;flex-direction:column;gap:11px;width:min(86vw,440px)!important;max-width:calc(100vw - 24px)!important;max-height:min(76vh,630px);max-height:min(76dvh,630px);margin:auto!important;padding:13px;border:1px solid #327a81;border-radius:21px;background:linear-gradient(155deg,#152d38,#14232e 70%);color:#eaf3f8;box-shadow:0 15px 40px #0008,0 0 12px #249b9b26;overflow:hidden;font:inherit;overscroll-behavior:contain}
+.cr-student-redesign #studentPreview .pd-class-dialog::backdrop{background:rgba(5,13,20,.43);backdrop-filter:blur(1px)}
+.cr-student-redesign #studentPreview .pd-class-header{display:flex;align-items:center;gap:8px;min-height:34px}
+.cr-student-redesign #studentPreview .pd-class-header>.pd-ui-icon{color:#cfedf2;width:22px;height:22px}
+.cr-student-redesign #studentPreview .pd-class-header strong{font-size:clamp(14px,4vw,16px);line-height:1.25;flex:1;min-width:0}
+.cr-student-redesign #studentPreview .pd-class-dialog .pd-class-close{background:#243c4a;color:#a8c0ce;border:0;border-radius:50%;min-height:32px;width:32px;height:32px;padding:0;line-height:1;font-size:23px;flex:none}
+.cr-student-redesign #studentPreview .pd-class-dialog .pd-class-search-wrap{display:flex;align-items:center;gap:6px;margin:0;padding:0 10px;background:#213746;border:1px solid #3b5361;border-radius:24px;min-height:39px}
+.cr-student-redesign #studentPreview .pd-class-search-icon{color:#9bb0c0;font-size:21px;flex:none;line-height:1}
+.cr-student-redesign #studentPreview .pd-class-dialog .pd-class-search{min-width:0;flex:1;min-height:36px;width:100%;margin:0;padding:5px 0;background:transparent;border:0;color:#eaf3f8;font:inherit;font-size:16px;outline:none}
+.cr-student-redesign #studentPreview .pd-class-search::placeholder{color:#a6bac7}
+.cr-student-redesign #studentPreview .pd-class-search-wrap:focus-within{border-color:#60c5d4}
+.cr-student-redesign #studentPreview .pd-class-list{display:grid;gap:7px;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:#7996a6 transparent;padding:1px 3px 1px 0}
+.cr-student-redesign #studentPreview .pd-class-dialog .pd-class-option{width:100%;min-height:70px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px;padding:9px;text-align:left;border:1px solid #3b5360;border-radius:11px;background:linear-gradient(130deg,#203440,#20303d);color:#eef6fa;font:inherit;white-space:normal}
+.cr-student-redesign #studentPreview .pd-class-option[aria-pressed=true]{border-color:#61c8d2;background:#21414c}
+.cr-student-redesign #studentPreview .pd-class-copy{min-width:0;display:grid;gap:3px;overflow-wrap:anywhere}
+.cr-student-redesign #studentPreview .pd-class-copy strong{font-size:13px;line-height:1.3;font-weight:650}
+.cr-student-redesign #studentPreview .pd-class-meta{display:flex;align-items:center;gap:4px;color:#aabfcd;font-size:11px;line-height:1.2}
+.cr-student-redesign #studentPreview .pd-class-meta>.pd-ui-icon{width:13px;height:13px;flex:none}
+.cr-student-redesign #studentPreview .pd-class-clock{font-size:14px;line-height:1}
+.cr-student-redesign #studentPreview .pd-class-status{display:flex;align-items:center;gap:4px;border:1px solid #546873;border-radius:15px;background:#344653;padding:3px 5px;font-size:10px;font-weight:650;line-height:1.2;white-space:nowrap;color:#c5d4df}
+.cr-student-redesign #studentPreview .pd-class-status i{width:6px;height:6px;background:currentColor;border-radius:50%;flex:none}
+.cr-student-redesign #studentPreview .pd-class-status.pd-present{color:#60d7b4;background:#184940;border-color:#328c77}
+.cr-student-redesign #studentPreview .pd-class-status.pd-absent{color:#f18a95;background:#512f3b;border-color:#a85766}
+.cr-student-redesign #studentPreview .pd-class-status.pd-late{color:#f5ca78;background:#534424;border-color:#927243}
+.cr-student-redesign #studentPreview .pd-class-status.pd-excused{color:#a7d6ff;background:#2c4667;border-color:#6089b2}
+.cr-student-redesign #studentPreview .pd-class-status.pd-medical{color:#d3baff;background:#49395f;border-color:#866ca4}
+.cr-student-redesign #studentPreview .pd-class-count{color:#9db2c0;font-size:11px;line-height:1.2;margin:0;text-align:center}
+.cr-student-redesign #studentPreview .pd-class-empty{color:#b4c7d4;text-align:center;font-size:13px;padding:20px 4px;margin:0}
+@media(max-width:350px){.cr-student-redesign #studentPreview .pd-class-dialog[open]{padding:10px}.cr-student-redesign #studentPreview .pd-class-dialog .pd-class-option{gap:4px;padding:8px}.cr-student-redesign #studentPreview .pd-class-status{font-size:9px;padding:3px 4px}.cr-student-redesign #studentPreview .pd-class-copy strong{font-size:12px}}
+@media(max-height:500px){.cr-student-redesign #studentPreview .pd-correction-panel .pd-class-dialog[open]{max-height:90vh;max-height:90dvh}}

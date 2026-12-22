@@ -91,18 +91,23 @@ function write(box,title,action,get,file,onSaved=null,successText=null){act(box,
 function link(box,label,url){try{const u=new URL(url);if(u.protocol!=="https:"||u.username||u.password)return;const a=node("a",label);a.href=u.href;a.rel="noopener noreferrer";a.target="_blank";box.append(a)}catch{}}
 function correctionPanel(){
  const box=panel("Record Correction Request","Запрос на исправление посещаемости");box.open=correctionOpen;box.ontoggle=()=>{correctionOpen=box.open};
- if(correctionNotice){const confirmation=node("p",tr("✅ Request sent. Pending CR review; attendance is unchanged until approval.","✅ Запрос отправлен. Ожидает проверки старостой; посещаемость не меняется до подтверждения."));confirmation.setAttribute("role","status");box.append(confirmation)}
- box.append(node("small",tr("Choose a class marked Absent, explain why it should be Present, then send the request.","Выберите пропущенное занятие, укажите причину и отправьте запрос на исправление.")));
- const eligible=data.sessions.filter(s=>data.attendance.some(a=>a.session_id===s.id&&a.status==="Absent")&&!data.corrections.some(c=>c.session_id===s.id&&c.decision==="Pending"));
+ const pending=data.corrections.filter(c=>c.decision==="Pending");
+ if(correctionNotice){const confirmation=node("p",tr("✅ Request received. Pending CR review; attendance is unchanged until approval.","✅ Запрос получен. Ожидает проверки старостой; посещаемость не меняется до подтверждения."));confirmation.setAttribute("role","status");box.append(confirmation)}
+ box.append(node("small",tr("Choose a recorded class, select the correct status, and explain the mistake. CR must approve before attendance changes.","Выберите занятие, правильный статус и укажите причину. Изменения вступят в силу после проверки старостой.")));
+ const states=["Present","Absent","Late","Excused","Medical Leave"];
+ const eligible=data.sessions.filter(s=>data.attendance.some(a=>a.session_id===s.id&&states.includes(a.status))&&!pending.some(c=>c.session_id===s.id));
  if(eligible.length){
-  const sel=node("select");sel.setAttribute("aria-label",tr("Choose an absent class","Выберите пропущенное занятие"));sel.append(new Option(tr("Select an absent class","Выберите занятие"),""));
-  for(const s of eligible)sel.append(new Option((data.subjects.find(x=>x.id===s.subject_id)?.name||"")+" · "+s.class_date+" · "+tr("Class","Занятие")+" "+s.session_number,s.id));box.append(sel);
+  const sel=node("select");sel.setAttribute("aria-label",tr("Choose attendance record","Выберите занятие"));sel.append(new Option(tr("Select a class","Выберите занятие"),""));
+  for(const s of eligible){const a=data.attendance.find(a=>a.session_id===s.id);sel.append(new Option((data.subjects.find(x=>x.id===s.subject_id)?.name||"")+" · "+s.class_date+" · "+tr("Class","Занятие")+" "+s.session_number+" · "+crT(a.status),s.id))}box.append(sel);
+  const desired=node("select");desired.setAttribute("aria-label",tr("Requested status","Запрашиваемый статус"));const current=node("small",tr("Select a class first.","Сначала выберите занятие."));
+  function choices(){const a=data.attendance.find(a=>a.session_id===sel.value);current.textContent=a?tr("Current status: ","Текущий статус: ")+crT(a.status):tr("Select a class first.","Сначала выберите занятие.");desired.replaceChildren(new Option(tr("Select correct status","Выберите правильный статус"),""),...(a?states.filter(x=>x!==a.status).map(x=>new Option(crT(x),x)):[]));desired.value=a?.status==="Absent"?"Present":"";desired.disabled=!a;}
+  sel.onchange=choices;choices();box.append(current,desired);
   const label=node("label",tr("Reason (required)","Причина (обязательно)")),reason=node("textarea");reason.rows=3;reason.maxLength=1500;reason.placeholder=tr("Explain the attendance mistake","Объясните ошибку посещаемости");label.append(reason);box.append(label);
-  write(box,tr("Send correction request","Отправить запрос на исправление"),"correction",()=>{correctionOpen=true;if(!sel.value)throw Error(tr("Select an absent class first.","Сначала выберите пропущенное занятие."));if(!reason.value.trim())throw Error(tr("Enter the reason before sending.","Укажите причину перед отправкой."));return {id:sel.value,message:reason.value.trim()}},null,()=>{correctionNotice=true;correctionOpen=true},tr("Request sent. Pending CR review.","Запрос отправлен. Ожидает проверки."));
- }else box.append(node("p",tr("No absent classes available for a new correction request.","Нет пропущенных занятий для нового запроса.")));
- box.append(node("strong",tr("Correction history","История запросов")));
+  write(box,tr("Send correction request","Отправить запрос на исправление"),"correction",()=>{correctionOpen=true;if(!sel.value)throw Error(tr("Select a class first.","Сначала выберите занятие."));const a=data.attendance.find(a=>a.session_id===sel.value);if(!a||!states.includes(desired.value)||desired.value===a.status)throw Error(tr("Select the correct status.","Выберите правильный статус."));if(!reason.value.trim())throw Error(tr("Enter the reason before sending.","Укажите причину перед отправкой."));return {id:sel.value,requested:desired.value,message:reason.value.trim()}},null,()=>{correctionNotice=true;correctionOpen=true},tr("Request received. Pending CR review.","Запрос получен. Ожидает проверки."));
+ }else box.append(node("p",tr("No recorded classes available for a new correction request.","Нет занятий для нового запроса.")));
+ box.append(node("strong",tr("Correction history","История запросов")+" · "+pending.length+" "+crT("Pending")));
  if(!data.corrections.length)box.append(node("small",tr("No correction requests yet.","Запросов пока нет.")));
- for(const c of data.corrections){const s=data.sessions.find(a=>a.id===c.session_id),subject=data.subjects.find(x=>x.id===s?.subject_id)?.name;box.append(card((subject||"")+" · "+(s?.class_date||"")+" · "+crT(c.decision),[c.reason,c.decision_note]))}
+ for(const c of data.corrections){const s=data.sessions.find(a=>a.id===c.session_id),subject=data.subjects.find(x=>x.id===s?.subject_id)?.name;box.append(card((subject||"")+" · "+(s?.class_date||"")+" · "+tr("Class","Занятие")+" "+(s?.session_number||"")+" · "+crT(c.decision),[c.old_status&&c.requested_status?crT(c.old_status)+" → "+crT(c.requested_status):"",c.reason,c.decision_note,c.created_at?new Date(c.created_at).toLocaleString($("lang").value==="ru"?"ru-RU":"en-GB",{timeZone:"Europe/Moscow"}):""]))}
 }
 function contacts(){
  const help=panel("Contact CR / Presentation Request","Связь со старостой / запрос по презентации");

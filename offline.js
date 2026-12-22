@@ -170,7 +170,7 @@
     $('progress').max=rows.length;$('studentCount').textContent=rows.length;
     $('login').hidden=true;$('workspace').hidden=false;$('entry').hidden=false;
     $('roster').hidden=true;loaded=null;baseline='';entryBase=null;
-    if(typeof setSemesters==='function')setSemesters(profile.semesters??null);if(typeof setSchedule==='function')setSchedule(profile.schedule??null);$('todayCount').textContent='—';const launch=token?new URLSearchParams(location.search).get('view'):null;showTab(launch==='student-preview'?'StudentPreview':launch==='support'?'Support':'Home');render(0);
+    if(typeof setSemesters==='function')setSemesters(profile.semesters??null);if(typeof setSchedule==='function')setSchedule(profile.schedule??null);$('todayCount').textContent='—';const launch=token?new URLSearchParams(location.search).get('view'):null;showTab(launch==='student-preview'?'StudentPreview':launch==='support'?'Support':launch==='corrections'?'Corrections':'Home');render(0);
     message(notice, token?'Private workspace · choose a subject and date.':'Offline workspace unlocked. New records stay encrypted on this device until online sign-in.');
     if(token) refreshToday();
     updateUi();

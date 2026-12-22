@@ -105,6 +105,38 @@ function act(parent,title,fn,successText=null){
 }
 function write(box,title,action,get,file,onSaved=null,successText=null){act(box,title,async()=>{if(writeBusy)throw Error(tr("Another request is being saved. Please wait.","Другой запрос сохраняется. Подождите."));const v=get(),f=file?.files?.[0];if("message" in v&&!v.message.trim()&&!(action==="submit"&&f))throw Error(tr("Enter a message.","Введите сообщение."));writeBusy=true;try{const result=await sessionApi(action,v,f);if(result?.ok!==true)throw Error(tr("No save confirmation. Refresh before retrying.","Нет подтверждения сохранения. Обновите данные."));if(onSaved)onSaved();return true}finally{writeBusy=false}},successText)}
 function link(box,label,url){try{const u=new URL(url);if(u.protocol!=="https:"||u.username||u.password)return;const a=node("a",label);a.href=u.href;a.rel="noopener noreferrer";a.target="_blank";box.append(a)}catch{}}
+// A searchable, accessible class picker for the correction form only.
+// Keep the original select as a native fallback and submission value.
+function enhanceCorrectionClassPicker(box,sel,eligible){
+ const dialog=node("dialog",undefined,"pd-class-dialog");
+ if(typeof dialog.showModal!=="function")return;
+ const trigger=node("button",undefined,"pd-class-trigger"),label=node("span",tr("Select a class","Выберите занятие")),arrow=node("span","⌄","pd-class-trigger-arrow");
+ trigger.type="button";trigger.setAttribute("aria-haspopup","dialog");trigger.setAttribute("aria-expanded","false");trigger.setAttribute("aria-controls","pdRecordedClassDialog");arrow.setAttribute("aria-hidden","true");trigger.append(label,arrow);
+ dialog.id="pdRecordedClassDialog";dialog.setAttribute("aria-labelledby","pdRecordedClassTitle");
+ const header=node("div",undefined,"pd-class-header"),title=node("strong",tr("Select a Recorded Class","Выберите проведённое занятие")),close=node("button","×","pd-class-close");
+ title.id="pdRecordedClassTitle";close.type="button";close.setAttribute("aria-label",tr("Close class picker","Закрыть список занятий"));header.append(uiIcon("schedule"),title,close);
+ const searchWrap=node("label",undefined,"pd-class-search-wrap"),search=node("input",undefined,"pd-class-search");search.type="search";search.placeholder=tr("Search class…","Найти занятие…");search.setAttribute("aria-label",tr("Search recorded classes","Поиск проведённых занятий"));search.autocomplete="off";searchWrap.append(node("span","⌕","pd-class-search-icon"),search);
+ const list=node("div",undefined,"pd-class-list"),count=node("p",undefined,"pd-class-count");count.setAttribute("role","status");count.setAttribute("aria-live","polite");dialog.append(header,searchWrap,list,count);
+ const timeRange=(session,subject)=>{
+  const fmt=v=>typeof v==="string"&&/^\d{2}:\d{2}/.test(v)?v.slice(0,5):null;
+  const direct=[fmt(session.start_time),fmt(session.end_time)];if(direct.every(Boolean))return direct.join(" – ");
+  const norm=v=>String(v||"").trim().toLocaleLowerCase();
+  const actual=(data.schedule||[]).filter(r=>r.class_date===session.class_date&&[r.subject_en,r.subject_ru].some(n=>norm(n)&&norm(n)===norm(subject)));
+  const recorded=data.sessions.filter(r=>r.class_date===session.class_date&&r.subject_id===session.subject_id);
+  if(actual.length===1&&recorded.length===1){const range=[fmt(actual[0].start_time),fmt(actual[0].end_time)];if(range.every(Boolean))return range.join(" – ")}
+  return "";
+ };
+ const records=eligible.map(session=>{const subject=data.subjects.find(x=>x.id===session.subject_id)?.name||tr("Subject","Предмет"),attendance=data.attendance.find(a=>a.session_id===session.id)?.status,meta=session.class_date+" · "+tr("Class","Занятие")+" "+session.session_number,time=timeRange(session,subject);return {session,subject,attendance,meta,time,search:[subject,session.class_date,fullDate(session.class_date),meta,attendance,crT(attendance),time].join(" ").toLocaleLowerCase()}});
+ function draw(){
+  list.replaceChildren();const words=search.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean),found=records.filter(r=>words.every(w=>r.search.includes(w)));
+  for(const r of found){const item=node("button",undefined,"pd-class-option"),copy=node("span",undefined,"pd-class-copy"),meta=node("span",undefined,"pd-class-meta"),conf=statusStyle[r.attendance]||statusStyle["Not recorded"],tag=node("span",undefined,"pd-class-status "+conf[0]);item.type="button";item.setAttribute("aria-pressed",String(sel.value===r.session.id));meta.append(uiIcon("schedule"),node("span",r.meta));copy.append(node("strong",r.subject),meta);if(r.time){const clock=node("span",undefined,"pd-class-meta");clock.append(node("span","◷","pd-class-clock"),node("span",r.time));copy.append(clock)}tag.append(node("i"),node("span",crT(r.attendance)));item.append(copy,tag);item.onclick=()=>{if(!sessionValid()){expire();return;}sel.value=r.session.id;sel.onchange();label.textContent=r.subject+" · "+r.meta;dialog.close();};list.append(item)}
+  count.textContent=found.length?tr(found.length+" recorded classes",found.length+" занятий"):tr("No matching classes","Занятия не найдены");if(!found.length)list.append(node("p",tr("No classes match your search.","Нет занятий по вашему запросу."),"pd-class-empty"));
+ }
+ search.oninput=draw;close.onclick=()=>dialog.close();dialog.onclose=()=>{trigger.setAttribute("aria-expanded","false");trigger.focus?.({preventScroll:true})};
+ dialog.onclick=e=>{if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)dialog.close()}};
+ trigger.onclick=()=>{if(!sessionValid()){expire();return;}search.value="";draw();dialog.showModal();trigger.setAttribute("aria-expanded","true");close.focus?.({preventScroll:true})};
+ sel.hidden=true;box.append(trigger,dialog);
+}
 function correctionPanel(){
  const box=panel("Record Correction Request","Запрос на исправление посещаемости");box.className="preview-card pd-correction-panel";styleActionPanel(box,"correction",tr("Request attendance correction for a recorded class","Запросить исправление посещаемости за занятие"));box.open=correctionOpen;box.ontoggle=()=>{correctionOpen=box.open};
  const pending=data.corrections.filter(c=>c.decision==="Pending");
@@ -117,7 +149,7 @@ function correctionPanel(){
   for(const s of eligible){const a=data.attendance.find(a=>a.session_id===s.id);sel.append(new Option((data.subjects.find(x=>x.id===s.subject_id)?.name||"")+" · "+s.class_date+" · "+tr("Class","Занятие")+" "+s.session_number+" · "+crT(a.status),s.id))}box.append(sel);
   const desired=node("select");desired.setAttribute("aria-label",tr("Requested status","Запрашиваемый статус"));const current=node("small",tr("Select a class first.","Сначала выберите занятие."));
   function choices(){const a=data.attendance.find(a=>a.session_id===sel.value);current.textContent=a?tr("Current status: ","Текущий статус: ")+crT(a.status):tr("Select a class first.","Сначала выберите занятие.");desired.replaceChildren(new Option(tr("Select correct status","Выберите правильный статус"),""),...(a?states.filter(x=>x!==a.status).map(x=>new Option(crT(x),x)):[]));desired.value=a?.status==="Absent"?"Present":"";desired.disabled=!a;}
-  sel.onchange=choices;choices();box.append(current,desired);
+  sel.onchange=choices;choices();enhanceCorrectionClassPicker(box,sel,eligible);box.append(current,desired);
   const label=node("label",tr("Reason (required)","Причина (обязательно)")),reason=node("textarea");reason.rows=3;reason.maxLength=1500;reason.placeholder=tr("Explain the attendance mistake","Объясните ошибку посещаемости");label.append(reason);box.append(label);
   write(box,tr("Send correction request","Отправить запрос на исправление"),"correction",()=>{correctionOpen=true;if(!sel.value)throw Error(tr("Select a class first.","Сначала выберите занятие."));const a=data.attendance.find(a=>a.session_id===sel.value);if(!a||!states.includes(desired.value)||desired.value===a.status)throw Error(tr("Select the correct status.","Выберите правильный статус."));if(!reason.value.trim())throw Error(tr("Enter the reason before sending.","Укажите причину перед отправкой."));return {id:sel.value,requested:desired.value,message:reason.value.trim()}},null,()=>{correctionNotice=true;correctionOpen=true},tr("Request received. Pending CR review.","Запрос получен. Ожидает проверки."));
  }else box.append(node("p",tr("No recorded classes available for a new correction request.","Нет занятий для нового запроса.")));

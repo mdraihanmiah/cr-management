@@ -14,15 +14,23 @@ const publicKey="sb_publishable_1YqXsz4owL9dZypFg2-2OA_56xt8XIX";
 try{const saved=localStorage.getItem("cr-student-language");if(saved==="ru"||saved==="en")$("lang").value=saved;}catch{}
 if(!Object.hasOwn(labels,view))view="performance";
  const statusStyle={'Present':['pd-present','✓','#8ce9b8'],'Absent':['pd-absent','×','#f6a4ae'],'Late':['pd-late','◷','#f7c66d'],'Excused':['pd-excused','–','#9bcaff'],'Medical Leave':['pd-medical','+','#c0aff8'],'Not recorded':['','·','#a8bbc7']};
- const fullDate=date=>{const parts=String(date).split('-');return parts.length===3?parts[2]+'.'+parts[1]:date};
+ const fullDate=date=>{const parts=String(date).split('-');if(parts.length!==3)return date;const d=new Date(date+'T12:00:00Z');return Number.isNaN(+d)?date:new Intl.DateTimeFormat($("lang").value==="ru"?"ru-RU":"en-GB",{day:"2-digit",month:"short",timeZone:"UTC"}).format(d)};
  const badge=(d,duplicate)=>{const label=d.attendance||'Not recorded',conf=statusStyle[label]||statusStyle['Not recorded'];const x=node('span',fullDate(d.date)+(duplicate?' · '+d.number:'')+' '+conf[1],'pd-badge '+conf[0]);x.title=d.date+' · '+crT('Class')+' '+d.number+' · '+crT(label);x.setAttribute('aria-label',x.title);return x};
  const pdStat=(label,value,extra)=>{const x=node('div',undefined,'pd-stat');x.append(node('small',label),node('strong',String(value)));if(extra)x.append(node('small',extra));return x};
  function modernReport(root,report,combined=[]){
   const total=report.attendance,pres=report.presentation,kpi=node('div',undefined,'pd-overview'),hero=node('div',undefined,'pd-hero'),left=node('div'),ring=node('div',undefined,'pd-ring');
   left.append(node('h3',tr('Overall Attendance','Общая посещаемость')),node('div',total.percent===null?'—':total.percent+'%','pd-hero-value'),node('small',total.attended+' / '+total.eligible+' '+tr('counted classes','учтённых занятий')));
-  ring.style.setProperty('--pd-percent',(total.percent??0)+'%');ring.append(node('span',total.percent===null?'—':total.percent+'%'));ring.setAttribute('aria-hidden','true');hero.append(left,ring);kpi.append(hero,
-   pdStat(tr('Confirmed by subject','Подтверждено по предметам'),pres.given,tr('Presentations · separately recorded','Презентации · отдельный учёт')),
-   pdStat(tr('Tracked subjects','Предметы на учёте'),pres.totalSubjects,tr('Requirements set: ','Требования заданы: ')+pres.knownSubjects+'/'+pres.totalSubjects));root.append(kpi);
+  ring.style.setProperty('--pd-percent',(total.percent??0)+'%');ring.setAttribute('aria-hidden','true');hero.append(left,ring);kpi.append(hero);
+  const known=pres.knownSubjects>0, complete=pres.completedTowardKnown, required=pres.required;
+  const presentation=pdStat(tr('Presentations','Презентации'),known?complete+' / '+required:pres.given,known?tr('Configured requirements','Заданные требования'):tr('Confirmed · requirements not set','Подтверждено · требования не заданы'));
+  if(known&&required>0){const bar=node('span',undefined,'pd-progress'),fill=node('span');fill.style.width=Math.min(100,100*complete/required)+'%';bar.append(fill);presentation.append(bar);}
+  kpi.append(presentation);
+  const outstanding=data.tasks.filter(t=>!data.submissions.some(s=>s.task_id===t.id&&["Pending","Approved"].includes(s.decision))).length;
+  const important=data.notices.filter(n=>!n.acknowledged&&["Important","Urgent"].includes(n.priority)).length;
+  const taskNotice=node('div',undefined,'pd-notice-summary');taskNotice.append(node('strong',tr('Tasks & notices','Задания и объявления')));
+  const links=node('div',undefined,'pd-summary-links');
+  for(const [tab,label] of [["tasks",outstanding+' '+tr('to submit','к сдаче')],["notices",important+' '+tr('unread important','важных непрочитанных')]]){const b=node('button',label);b.type='button';b.onclick=()=>{view=tab;render()};links.append(b)}
+  taskNotice.append(links);kpi.append(taskNotice);root.append(kpi);
   if(combined.length){const combine=node('div',undefined,'preview-card');combine.append(node('strong',tr('Combined presentation requirements','Общие требования к презентациям')));for(const r of combined)combine.append(node('p',r.teacher+' · '+r.confirmed_count+' / '+r.required_count));combine.append(node('small',tr('Separate teacher totals; not added to individual subject counts.','Отдельные итоги преподавателя; не прибавляются к предметам.')));root.append(combine);}
   root.append(node('h3',tr('Subject performance','Успеваемость по предметам'),'pd-section-heading'));
   const list=node('div',undefined,'resource-list');
@@ -30,12 +38,15 @@ if(!Object.hasOwn(labels,view))view="performance";
    const detail=node('details',undefined,'pd-course'),summary=node('summary'),title=node('span',undefined,'pd-course-name');
    title.append(node('span',course.name),node('span','⌄','pd-arrow'));summary.append(title);
    const meta=node('span',undefined,'pd-course-meta');meta.append(node('span',course.attended+'/'+course.eligible+' · '+tr('Attendance','Посещаемость')),node('strong',course.percent===null?'—':course.percent+'%'));summary.append(meta);
-   const progress=node('span',undefined,'pd-progress'),fill=node('span');fill.style.width=(course.percent??0)+'%';if(course.percent!==null&&course.percent<80)fill.style.background='#f0c277';progress.append(fill);summary.append(progress);
-   const presentation=node('span',undefined,'pd-meta');presentation.textContent=tr('Presentations: ','Презентации: ')+course.given+' / '+(course.required===null?'—':course.required)+(course.awaiting?' · '+course.awaiting+tr(' awaiting review',' на проверке'):'');summary.append(presentation);
-   const dates=node('span',undefined,'pd-badges'),counts=new Map();for(const d of course.classes)counts.set(d.date,(counts.get(d.date)||0)+1);for(const d of course.classes)dates.append(badge(d,counts.get(d.date)>1));if(!course.classes.length)dates.append(node('span',tr('No saved classes','Нет сохранённых занятий'),'pd-meta'));summary.append(dates);detail.append(summary);
+   const progress=node('span',undefined,'pd-progress'),fill=node('span');fill.style.width=(course.percent??0)+'%';if(course.percent!==null&&course.percent>=80)fill.style.background='#32b59b';progress.append(fill);summary.append(progress);
+   const presentation=node('span',undefined,'pd-meta pd-presentation-line');presentation.append(node('span',tr('Presentations: ','Презентации: ')+course.given+' / '+(course.required===null?'—':course.required)));if(course.awaiting)presentation.append(node('span',course.awaiting+tr(' awaiting review',' на проверке'),'pd-review'));
+   const dates=node('span',undefined,'pd-badges'),counts=new Map();for(const d of course.classes)counts.set(d.date,(counts.get(d.date)||0)+1);for(const d of course.classes)dates.append(badge(d,counts.get(d.date)>1));if(!course.classes.length)dates.append(node('span',tr('No saved classes','Нет сохранённых занятий'),'pd-meta'));summary.append(dates,presentation);detail.append(summary);
    const history=node('div',undefined,'pd-history');if(course.teacher)history.append(node('small',course.teacher));
    history.append(node('p',crT('Present')+' '+course.present+' · '+crT('Late')+' '+course.late+' · '+crT('Absent')+' '+course.absent+' · '+crT('Excused')+' '+course.excused+' · '+crT('Medical Leave')+' '+course.medical),node('small',tr('Dated: ','С датой: ')+course.dated+tr(' · Undated: ',' · Без даты: ')+course.undated+tr(' · Approved later: ',' · Одобрено позже: ')+course.approved),node('small',course.required===null?tr('Presentation requirement not set.','Требование не задано.'):course.pending+tr(' presentations pending',' презентаций осталось')+(course.dueOn?' · '+course.dueOn:'')));
-   for(const d of course.classes)history.append(card(d.date+' · '+crT('Class')+' '+d.number,[crT(d.attendance||'Attendance not recorded'),d.topics.length+' '+crT('Presentations')],d.topics.join('; ')));detail.append(history);list.append(detail);
+   for(const d of course.classes)history.append(card(d.date+' · '+crT('Class')+' '+d.number,[crT(d.attendance||'Attendance not recorded'),d.topics.length+' '+crT('Presentations')],d.topics.join('; ')));detail.append(history);
+   const item=node('div',undefined,'pd-course-wrap'),request=node('button',tr('✎ Request correction','✎ Запросить исправление'),'pd-correction-link');
+   request.type='button';request.onclick=()=>{correctionOpen=true;const box=root.querySelector('.pd-correction-panel');if(box){box.open=true;box.scrollIntoView?.({behavior:'smooth',block:'start'});box.querySelector('summary')?.focus?.()}};
+   item.append(detail,request);list.append(item);
   }
   root.append(list);
   const legend=node('div',undefined,'pd-legend');for(const [label,conf] of Object.entries(statusStyle)){const x=node('span'),dot=node('i');dot.style.color=conf[2];x.append(dot,document.createTextNode(crT(label)));legend.append(x);}root.append(legend);
@@ -53,7 +64,7 @@ async function fetchJSON(options,timeoutMs){
  finally{clearTimeout(timer)}
 }
 function sessionValid(){return !!data&&Date.now()<expiresAt}
-function networkMessage(){if(data){status.hidden=online();status.textContent=online()?"":tr("Offline · Showing last loaded records. Reconnect before sending changes.","Нет сети · Показаны последние загруженные данные. Подключитесь для отправки изменений.")}else if(!launchBusy)render()}
+function networkMessage(){if(data){const indicator=$("identity").querySelector(".pd-connection");if(indicator){indicator.textContent=online()?tr("● Online","● В сети"):tr("● Offline","● Нет сети");indicator.className="pd-connection"+(online()?"":" is-offline")}status.hidden=online();status.textContent=online()?"":tr("Offline · Showing last loaded records. Reconnect before sending changes.","Нет сети · Показаны последние загруженные данные. Подключитесь для отправки изменений.")}else if(!launchBusy)render()}
 function requestUuid(){if(typeof crypto.randomUUID==="function")return crypto.randomUUID();const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const h=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");return h.slice(0,8)+"-"+h.slice(8,12)+"-"+h.slice(12,16)+"-"+h.slice(16,20)+"-"+h.slice(20)}
 const sessionApi=async(action,values={},file=null)=>{
  if(!sessionValid()){expire();throw Error(tr("Session expired. Open the bot again.","Сессия истекла. Откройте бота снова."))}
@@ -90,7 +101,7 @@ function act(parent,title,fn,successText=null){
 function write(box,title,action,get,file,onSaved=null,successText=null){act(box,title,async()=>{if(writeBusy)throw Error(tr("Another request is being saved. Please wait.","Другой запрос сохраняется. Подождите."));const v=get(),f=file?.files?.[0];if("message" in v&&!v.message.trim()&&!(action==="submit"&&f))throw Error(tr("Enter a message.","Введите сообщение."));writeBusy=true;try{const result=await sessionApi(action,v,f);if(result?.ok!==true)throw Error(tr("No save confirmation. Refresh before retrying.","Нет подтверждения сохранения. Обновите данные."));if(onSaved)onSaved();return true}finally{writeBusy=false}},successText)}
 function link(box,label,url){try{const u=new URL(url);if(u.protocol!=="https:"||u.username||u.password)return;const a=node("a",label);a.href=u.href;a.rel="noopener noreferrer";a.target="_blank";box.append(a)}catch{}}
 function correctionPanel(){
- const box=panel("Record Correction Request","Запрос на исправление посещаемости");box.open=correctionOpen;box.ontoggle=()=>{correctionOpen=box.open};
+ const box=panel("Record Correction Request","Запрос на исправление посещаемости");box.className="preview-card pd-correction-panel";box.open=correctionOpen;box.ontoggle=()=>{correctionOpen=box.open};
  const pending=data.corrections.filter(c=>c.decision==="Pending");
  if(correctionNotice){const confirmation=node("p",tr("✅ Request received. Pending CR review; attendance is unchanged until approval.","✅ Запрос получен. Ожидает проверки старостой; посещаемость не меняется до подтверждения."));confirmation.setAttribute("role","status");box.append(confirmation)}
  box.append(node("small",tr("Choose a recorded class, select the correct status, and explain the mistake. CR must approve before attendance changes.","Выберите занятие, правильный статус и укажите причину. Изменения вступят в силу после проверки старостой.")));
@@ -153,11 +164,12 @@ function message(){
  return tr("Open a fresh link from the Telegram bot. No password is required.","Откройте новую ссылку из бота Telegram. Пароль не нужен.");
 }
 function render(){
- document.documentElement.lang=$("lang").value;$("heading").textContent=tr("Student Dashboard","Кабинет студента");
+ document.documentElement.lang=$("lang").value;$("heading").textContent="Moscow Poly | 251-623";
  for(const b of tabs.querySelectorAll("button")){b.textContent=tr(...labels[b.dataset.tab]);b.classList.toggle("active",b.dataset.tab===view);b.setAttribute("aria-pressed",String(b.dataset.tab===view));}
  if(!data||!report){status.hidden=false;status.textContent=message();if(launchData&&!launchBusy&&["offline","unavailable"].includes(state)){const retry=node("button",tr("Retry connection","Повторить подключение"));retry.onclick=start;status.append(retry)}return;}
- networkMessage();$("identity").textContent=data.student.name;$("identity").hidden=false;tabs.hidden=false;root.hidden=false;root.replaceChildren();
- if(view==="performance"){correctionPanel();modernReport(root,report,report.combined);const d=node("div",undefined,"pd-download"),csv=node("button",tr("Download report (CSV)","Скачать отчёт (CSV)")),pdf=node("button",tr("Download PDF","Скачать PDF"));csv.onclick=()=>{if(!sessionValid()){expire();return;}const text=crAcademicReport.rows(report,crT).map(r=>r.map(crAcademicReport.csvCell).join(",")).join("\r\n"),url=URL.createObjectURL(new Blob(["\ufeff"+text],{type:"text/csv;charset=utf-8"})),a=node("a");a.href=url;a.download="semester-3-personal-report.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)};d.append(csv);root.append(d);
+ const identity=$("identity"),profile=node("span",undefined,"pd-profile-row"),initials=String(data.student.name||"").trim().split(/\s+/).slice(0,2).map(p=>p[0]||"").join("").toUpperCase(),info=node("span",undefined,"pd-profile-text"),chips=node("span",undefined,"pd-profile-chips");
+ profile.append(node("span",initials,"pd-avatar"),info);info.append(node("strong",data.student.name),node("span",tr("Group 251-623 · Semester 3","Группа 251-623 · Семестр 3"),"pd-profile-subtitle"));chips.append(node("span",undefined,"pd-connection"),node("span",tr("Private student account","Личный кабинет"),"pd-profile-role"));identity.replaceChildren(profile,chips);identity.hidden=false;networkMessage();tabs.hidden=false;root.hidden=false;root.replaceChildren();
+ if(view==="performance"){modernReport(root,report,report.combined);correctionPanel();const d=node("div",undefined,"pd-download"),csv=node("button",tr("Download report (CSV)","Скачать отчёт (CSV)")),pdf=node("button",tr("Download PDF","Скачать PDF"));csv.onclick=()=>{if(!sessionValid()){expire();return;}const text=crAcademicReport.rows(report,crT).map(r=>r.map(crAcademicReport.csvCell).join(",")).join("\r\n"),url=URL.createObjectURL(new Blob(["\ufeff"+text],{type:"text/csv;charset=utf-8"})),a=node("a");a.href=url;a.download="semester-3-personal-report.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)};d.append(csv);root.append(d);
  act(d,tr("Download PDF","Скачать PDF"),async()=>{
  const api=window.Telegram?.WebApp;
  if(!sessionValid()){expire();return;}if(!online()||!api?.downloadFile||!api.isVersionAtLeast?.("8.0")){await crReportPDF.save(report,$("lang").value);return tr("If no file appears, use Send PDF to chat.","Если файла нет, отправьте PDF в чат.")}

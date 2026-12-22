@@ -69,7 +69,8 @@ function requestUuid(){if(typeof crypto.randomUUID==="function")return crypto.ra
 const sessionApi=async(action,values={},file=null)=>{
  if(!sessionValid()){expire();throw Error(tr("Session expired. Open the bot again.","Сессия истекла. Откройте бота снова."))}
  if(!online())throw Error(tr("You are offline. Reconnect and try again. Nothing was sent.","Нет сети. Подключитесь и повторите. Ничего не отправлено."))
- if(file&&(file.size>5242880||!file.size||await file.slice(0,5).text()!=="%PDF-"))throw Error(tr("Select a valid PDF up to 5 MB.","Выберите корректный PDF до 5 МБ."))
+ const maxPdfMb=action==="submit"?20:5;
+ if(file&&(file.size>maxPdfMb*1024*1024||!file.size||await file.slice(0,5).text()!=="%PDF-"))throw Error(tr("Select a valid PDF up to "+maxPdfMb+" MB.","Выберите корректный PDF до "+maxPdfMb+" МБ."))
  if(!sessionValid()){expire();throw Error(tr("Session expired. Reopen the bot.","Сессия истекла. Откройте бота снова."))}
  const signature=mutating.has(action)&&!file?JSON.stringify([action,values]):null;
  const request=signature&&pendingWrites.get(signature)||requestUuid();
@@ -77,13 +78,13 @@ const sessionApi=async(action,values={},file=null)=>{
  const input={action,data:values,request,language:$("lang").value,session:data.downloadSession};
  const headers={apikey:publicKey};let body=JSON.stringify(input);
  if(file){const f=new FormData();f.append("input",body);f.append("file",file);body=f}else headers["Content-Type"]="application/json";
- const {response:r,result}=await fetchJSON({method:"POST",headers,body},file?50000:35000);
+ const {response:r,result}=await fetchJSON({method:"POST",headers,body},file?(action==="submit"?120000:50000):35000);
  if([401,403].includes(r.status)||!sessionValid()){expire();throw Error(tr("Session expired or access changed. Reopen the bot.","Сессия истекла или доступ изменён. Откройте бота снова."))}
  if(!r.ok){
   if(signature&&[400,409,413,415,422].includes(r.status))pendingWrites.delete(signature);
   if(r.status===429)throw Error(tr("Too many requests. Wait a minute before retrying.","Слишком много запросов. Подождите минуту."))
   if(r.status>=500)throw Error(tr("Service temporarily unavailable. Refresh before retrying.","Сервис временно недоступен. Обновите данные перед повтором."))
-  if(result?.code==="invalid_file")throw Error(tr("Select a valid PDF up to 5 MB.","Выберите корректный PDF до 5 МБ."))
+  if(result?.code==="invalid_file"||r.status===413)throw Error(tr("Select a valid PDF up to "+maxPdfMb+" MB.","Выберите корректный PDF до "+maxPdfMb+" МБ."))
   if(result?.code==="upload_failed")throw Error(tr("PDF upload failed. Refresh to check the submission before retrying.","Не удалось загрузить PDF. Обновите данные перед повтором."))
   throw Error(tr("Check the entry and refresh before retrying.","Проверьте данные и обновите страницу."))
  }
@@ -194,7 +195,7 @@ function tasks(){
  for(const t of data.tasks){
  const s=data.submissions.filter(x=>x.task_id===t.id).sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")))[0],late=t.due_on&&t.due_on<data.asOf;
  const c=card(t.title,[t.subject_name,s?crT(s.decision):tr("Not submitted","Не сдано"),t.due_on,late&&s?.decision!=="Approved"&&(!s||s.decision==="Rejected")?tr("Deadline passed · late submission allowed","Срок прошёл · можно сдать позже"):"",t.resource_notes],t.instructions);root.append(c);
- if(!s||s.decision==="Rejected"){const topic=field(c,tr("Topic","Тема"),"text",200),msg=field(c,tr("Answer or note","Ответ или комментарий")),f=field(c,"PDF · 5 MB","file");write(c,s?tr("Resubmit","Сдать повторно"):tr("Submit","Сдать"),"submit",()=>({id:t.id,topic:topic.value,message:msg.value}),f)}
+ if(!s||s.decision==="Rejected"){const topic=field(c,tr("Topic","Тема"),"text",200),msg=field(c,tr("Answer or note","Ответ или комментарий")),f=field(c,"PDF · 20 MB","file");write(c,s?tr("Resubmit","Сдать повторно"):tr("Submit","Сдать"),"submit",()=>({id:t.id,topic:topic.value,message:msg.value}),f)}
  for(const q of (data.questions||[]).filter(q=>q.task_id===t.id))c.append(card(q.question,[q.reply||tr("Awaiting reply","Ожидает ответа")]));
  const question=field(c,tr("Question about this task","Вопрос по заданию"));write(c,tr("Ask CR","Спросить старосту"),"question",()=>({id:t.id,message:question.value}))
  }

@@ -197,3 +197,41 @@ html[lang=ru] .cr-student-redesign #studentPreview .preview-grid button>span{whi
 .cr-student-redesign #studentPreview .pd-correction-empty .pd-ui-icon{width:17px;height:17px;color:#a8becb}
 .cr-student-redesign #studentPreview .pd-correction-history>.preview-card{padding:12px;margin:0;overflow-wrap:anywhere}
 @media(min-width:480px){.cr-student-redesign #studentPreview .pd-correction-panel[open]>.pd-correction-body{padding:20px;gap:17px}.cr-student-redesign #studentPreview .pd-correction-panel>summary{padding:20px;min-height:88px}.cr-student-redesign #studentPreview .pd-correction-form{gap:20px}}
+
+/* External Law Studies assignment — scoped to this task only. */
+.cr-student-redesign #studentPreview .pd-task-heading{display:flex;align-items:center;gap:8px;margin:0;font-size:19px;color:#f5f8fc}
+.cr-student-redesign #studentPreview .pd-task-count{background:#263b4a;color:#a8bdce;border-radius:20px;padding:4px 10px;font-size:14px}
+.cr-student-redesign #studentPreview .pd-law-task{display:grid;gap:13px;border:1px solid #425766;border-radius:16px;background:linear-gradient(145deg,#1d3040,#172430);padding:16px;white-space:normal;min-width:0}
+.cr-student-redesign #studentPreview .pd-law-task h2,.cr-student-redesign #studentPreview .pd-law-task h3,.cr-student-redesign #studentPreview .pd-law-task p{margin:0;line-height:1.42}
+.cr-student-redesign #studentPreview .pd-law-task h2{font-size:23px;line-height:1.2;color:#fff}
+.cr-student-redesign #studentPreview .pd-law-task h3{font-size:17px;color:#f6f9fc}
+.cr-student-redesign #studentPreview .pd-law-task p{font-size:15px;color:#f0f5f8}
+.cr-student-redesign #studentPreview .pd-law-task .pd-law-subtitle{color:#a7bac9;margin-top:-7px}
+.cr-student-redesign #studentPreview .pd-law-badges{display:flex;gap:8px;flex-wrap:wrap}
+.cr-student-redesign #studentPreview .pd-law-badges span{font-size:12px;padding:5px 10px;border-radius:20px}
+.cr-student-redesign #studentPreview .pd-law-subject{background:#214754;color:#91e4ed}
+.cr-student-redesign #studentPreview .pd-law-pending{background:#494636;color:#f6d17b}
+.cr-student-redesign #studentPreview .pd-law-deadline{display:grid;gap:4px;border:1px solid #806c3f;background:#414138;border-radius:11px;padding:13px}
+.cr-student-redesign #studentPreview .pd-law-deadline-title{display:flex;align-items:center;gap:9px;color:#fff;font-size:16px}
+.cr-student-redesign #studentPreview .pd-law-deadline-title .pd-ui-icon{color:#f3ce73;flex:none;width:21px;height:21px}
+.cr-student-redesign #studentPreview .pd-law-deadline .pd-law-date{color:#b4bec5;padding-left:30px;font-size:13px}
+.cr-student-redesign #studentPreview .pd-law-deadline .pd-law-days{color:#f2cb72;font-size:13px}
+.cr-student-redesign #studentPreview .pd-law-topic{padding:12px;border:1px solid #445b69;background:#263947;border-radius:10px}
+.cr-student-redesign #studentPreview .pd-law-topic p{white-space:pre-line;color:#a8bdc9;font-size:13px;margin-top:5px}
+.cr-student-redesign #studentPreview .pd-law-file button{width:100%;display:flex;justify-content:center;align-items:center;gap:6px;color:#a9e3ed}
+.cr-student-redesign #studentPreview .pd-law-confirm{display:grid;gap:12px;padding:14px;border:1px solid #337875;background:linear-gradient(140deg,#183d42,#19333f);border-radius:12px}
+.cr-student-redesign #studentPreview .pd-law-confirm h3{color:#e3fcfb;font-size:16px}
+.cr-student-redesign #studentPreview .pd-law-confirm .pd-law-done{display:block;width:100%;background:linear-gradient(110deg,#119579,#126b84);border:1px solid #429f9f;font-size:18px;font-weight:700;color:#fff;padding:12px;border-radius:11px}
+.cr-student-redesign #studentPreview .pd-law-done .pd-ui-icon{display:inline-block;vertical-align:middle;margin-right:6px}
+.cr-student-redesign #studentPreview .pd-law-done small{font-weight:400;font-size:12px;color:#c3e8ec;margin:4px 0 0}
+.cr-student-redesign #studentPreview .pd-law-done:disabled{opacity:.72}
+.cr-student-redesign #studentPreview .pd-law-toggle{display:flex;align-items:flex-start;gap:9px;margin:0;color:#f2f7fa;font-size:14px;cursor:pointer}
+.cr-student-redesign #studentPreview .pd-law-toggle input{appearance:none;flex:none;width:36px;height:22px;min-height:0;border:1px solid #6b8190;border-radius:20px;background:#49606f;padding:0;position:relative;margin:2px 0}
+.cr-student-redesign #studentPreview .pd-law-toggle input:before{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;background:white;border-radius:50%}
+.cr-student-redesign #studentPreview .pd-law-toggle input:checked{background:#139781;border-color:#76dfcc}
+.cr-student-redesign #studentPreview .pd-law-toggle input:checked:before{transform:translateX(14px)}
+.cr-student-redesign #studentPreview .pd-law-toggle input:focus-visible{outline:2px solid #8eebff;outline-offset:3px}
+.cr-student-redesign #studentPreview .pd-law-toggle-copy{min-width:0;line-height:1.4}
+.cr-student-redesign #studentPreview .pd-law-toggle-copy small{color:#a8bdc9;font-size:12px;margin:3px 0 0}
+.cr-student-redesign #studentPreview .pd-law-task .pd-meta{font-size:13px;color:#b1c7d2}
+.cr-student-redesign #studentPreview .pd-law-task .pd-meta:empty{display:none}

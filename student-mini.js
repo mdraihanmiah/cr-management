@@ -190,27 +190,46 @@ function library(){
  write(lib,tr("Submit for review","На проверку"),"share",()=>({message:title.value,subject:sel.value,url:url.value.trim()}),f)
 }
 function tasks(){
- const open=data.tasks.filter(t=>!data.submissions.some(s=>s.task_id===t.id&&["Pending","Approved"].includes(s.decision)));
- root.append(node("h3",tr("To submit · ","Сдать · ")+open.length));if(!data.tasks.length)root.append(node("p",tr("No academic tasks yet.","Заданий пока нет.")));
+ const lawId="65d6e075-8c28-4a14-9402-10e208082bba";
+ const completed=t=>data.submissions.some(s=>s.task_id===t.id&&["Pending","Approved"].includes(s.decision));
+ const open=data.tasks.filter(t=>!completed(t));
+ const heading=node("h3",undefined,"pd-task-heading");heading.append(node("span",tr("To submit ·","К сдаче ·")),node("span",open.length+" "+tr(open.length===1?"task":"tasks","зад."),"pd-task-count"));root.append(heading);
+ if(!open.length)root.append(node("p",tr("No pending tasks.","Нет заданий к сдаче.")));
  for(const t of data.tasks){
-  if(t.id==="65d6e075-8c28-4a14-9402-10e208082bba"){
-   const c=card(tr(t.title,"Международное частное право · Кейсы 1–5"),[tr("Law Studies","Правоведение"),tr("Pending","Не отмечено"),tr("Due 9 Jan 2027 · 23:59 MSK","До 9 января 2027 · 23:59 МСК")],tr(t.instructions,"Решите все пять кейсов (1–4 и Final Case) в одном файле. На первой странице укажите ФИО и группу. Для зачёта отправьте файл в Telegram-группу преподавателя Law Studies до 10 января."));
-   root.append(c);
-   act(c,tr("Get assignment in Telegram · DOCX","Получить задание в Telegram · DOCX"),async()=>{
+  if(t.id===lawId){
+   if(completed(t))continue;
+   const c=node("article",undefined,"preview-card pd-law-task");root.append(c);
+   c.append(node("h2",tr("Private International Law","Международное частное право")),node("p",tr("Cases 1–5","Кейсы 1–5"),"pd-law-subtitle"));
+   const badges=node("div",undefined,"pd-law-badges");badges.append(node("span",tr("Law Studies","Правоведение"),"pd-law-subject"),node("span",tr("⌛ Pending Submission","⌛ Ожидает сдачи"),"pd-law-pending"));c.append(badges);
+   const deadline=node("div",undefined,"pd-law-deadline"),line=node("div",undefined,"pd-law-deadline-title");line.append(uiIcon("schedule"),node("strong",tr("Deadline: 09 January 2027","Срок: 09 января 2027")));deadline.append(line,node("p",tr("Before 10 January 2027","До 10 января 2027"),"pd-law-date"));
+   const days=Math.round((Date.parse("2027-01-09")-Date.parse(data.asOf))/86400000);
+   deadline.append(node("p",Number.isFinite(days)?days>0?tr("⚠ Due in "+days+" day"+(days===1?"":"s"),"⚠ Осталось дней: "+days):days===0?tr("⚠ Due today","⚠ Срок сегодня"):tr("⚠ Deadline passed","⚠ Срок прошёл"):tr("23:59 Moscow time","23:59 МСК"),"pd-law-days"));c.append(deadline);
+   c.append(node("h3",tr("How to submit","Как сдать")),node("p",tr("Complete all five cases (1–4 and the Final Case) in ONE file. Write your full name and group number on the first page. Send the file directly to the professor’s Law Studies Telegram group.","Решите все пять кейсов (1–4 и Final Case) в ОДНОМ файле. На первой странице укажите ФИО и номер группы. Отправьте файл в Telegram-группу преподавателя по правоведению.")));
+   c.append(node("h3",tr("📌 Task Topic","📌 Тема задания")));
+   const topic=node("div",undefined,"pd-law-topic");topic.append(node("strong",tr("Private International Law: Comprehensive Cases 1–5 Analysis","Международное частное право: анализ кейсов 1–5")),node("p",tr("• Final Case review\n• Law studies requirement","• Анализ Final Case\n• Задание по правоведению")));c.append(topic);
+   const attachment=node("div",undefined,"pd-law-file");c.append(attachment);
+   const file=act(attachment,tr("Get assignment in Telegram · DOCX","Получить задание в Telegram · DOCX"),async()=>{
     const r=await sessionApi("assignmentFile",{id:t.id});
     if(!r?.ok)throw Error(tr("Please retry.","Повторите попытку."));
     return tr("Check your private chat with this bot.","Откройте личный чат с ботом.");
-   });
-   const label=node("label"),check=node("input");check.type="checkbox";check.style.width="auto";
-   label.append(check,document.createTextNode(tr(" I submitted my file in the professor’s Telegram group."," Я отправил(а) файл в Telegram-группу преподавателя.")));c.append(label);
-   c.append(node("p",tr("This only removes the task from your list. It does not send your work or confirm a grade.","Отметка только убирает задание из вашего списка. Она не отправляет файл и не подтверждает зачёт."),"pd-meta"));
-   const done=act(c,tr("Mark as Completed","Отметить выполненным"),async()=>{
-    if(!check.checked)return;
-    const r=await sessionApi("submit",{id:t.id,version:"external-confirm-v1"});
-    if(!r?.ok)throw Error(tr("Please refresh.","Обновите страницу."));
-    data.tasks=data.tasks.filter(x=>x.id!==t.id);c.remove();return true;
-   });
-   done.disabled=true;check.onchange=()=>{done.disabled=!check.checked};
+   });iconButton(file,"pdf");
+   const confirm=node("div",undefined,"pd-law-confirm");c.append(confirm);
+   confirm.append(node("h3",tr("✓ Already submitted somewhere else?","✓ Уже отправили работу?")));
+   const done=act(confirm,tr("Mark as Submitted","Отметить сданным"),async()=>{
+    if(!check.checked)return tr("Confirm that you submitted your file first.","Сначала подтвердите отправку файла.");
+    if(writeBusy)throw Error(tr("Another request is being saved. Please wait.","Другой запрос сохраняется. Подождите."));
+    writeBusy=true;check.disabled=true;
+    try{const r=await sessionApi("submit",{id:t.id,version:"external-confirm-v1"});
+     if(!r?.ok)throw Error(tr("Please refresh.","Обновите страницу."));
+     data.tasks=data.tasks.filter(x=>x.id!==t.id);render();return true;
+    }finally{writeBusy=false;check.disabled=false}
+   });done.className="pd-law-done";iconButton(done,"tasks");
+   done.append(node("small",tr("Remove from pending list – mark as completed","Убрать из списка ожидающих заданий")));
+   const label=node("label",undefined,"pd-law-toggle"),check=node("input");check.type="checkbox";
+   const copy=node("span",undefined,"pd-law-toggle-copy");copy.append(node("span",tr("I already submitted this in the professor’s Telegram group","Я уже отправил(а) файл в Telegram-группу преподавателя")),node("small",tr("Self-reported submission · removes task from pending","Отметка об отправке · убирает задание из списка ожидающих")));
+   label.append(check,copy);confirm.append(label);done.disabled=true;check.onchange=()=>{done.disabled=!check.checked||writeBusy};
+   for(const q of (data.questions||[]).filter(q=>q.task_id===t.id))c.append(card(q.question,[q.reply||tr("Awaiting reply","Ожидает ответа")]));
+   const question=field(c,tr("Question about this task","Вопрос по заданию"));write(c,tr("Ask CR","Спросить старосту"),"question",()=>({id:t.id,message:question.value}));
    continue;
   }
  const s=data.submissions.filter(x=>x.task_id===t.id).sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")))[0],late=t.due_on&&t.due_on<data.asOf;

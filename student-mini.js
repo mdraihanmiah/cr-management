@@ -193,6 +193,26 @@ function tasks(){
  const open=data.tasks.filter(t=>!data.submissions.some(s=>s.task_id===t.id&&["Pending","Approved"].includes(s.decision)));
  root.append(node("h3",tr("To submit · ","Сдать · ")+open.length));if(!data.tasks.length)root.append(node("p",tr("No academic tasks yet.","Заданий пока нет.")));
  for(const t of data.tasks){
+  if(t.id==="65d6e075-8c28-4a14-9402-10e208082bba"){
+   const c=card(tr(t.title,"Международное частное право · Кейсы 1–5"),[tr("Law Studies","Правоведение"),tr("Pending","Не отмечено"),tr("Due 9 Jan 2027 · 23:59 MSK","До 9 января 2027 · 23:59 МСК")],tr(t.instructions,"Решите все пять кейсов (1–4 и Final Case) в одном файле. На первой странице укажите ФИО и группу. Для зачёта отправьте файл в Telegram-группу преподавателя Law Studies до 10 января."));
+   root.append(c);
+   act(c,tr("Get assignment in Telegram · DOCX","Получить задание в Telegram · DOCX"),async()=>{
+    const r=await sessionApi("assignmentFile",{id:t.id});
+    if(!r?.ok)throw Error(tr("Please retry.","Повторите попытку."));
+    return tr("Check your private chat with this bot.","Откройте личный чат с ботом.");
+   });
+   const label=node("label"),check=node("input");check.type="checkbox";check.style.width="auto";
+   label.append(check,document.createTextNode(tr(" I submitted my file in the professor’s Telegram group."," Я отправил(а) файл в Telegram-группу преподавателя.")));c.append(label);
+   c.append(node("p",tr("This only removes the task from your list. It does not send your work or confirm a grade.","Отметка только убирает задание из вашего списка. Она не отправляет файл и не подтверждает зачёт."),"pd-meta"));
+   const done=act(c,tr("Mark as Completed","Отметить выполненным"),async()=>{
+    if(!check.checked)return;
+    const r=await sessionApi("submit",{id:t.id,version:"external-confirm-v1"});
+    if(!r?.ok)throw Error(tr("Please refresh.","Обновите страницу."));
+    data.tasks=data.tasks.filter(x=>x.id!==t.id);c.remove();return true;
+   });
+   done.disabled=true;check.onchange=()=>{done.disabled=!check.checked};
+   continue;
+  }
  const s=data.submissions.filter(x=>x.task_id===t.id).sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")))[0],late=t.due_on&&t.due_on<data.asOf;
  const c=card(t.title,[t.subject_name,s?crT(s.decision):tr("Not submitted","Не сдано"),t.due_on,late&&s?.decision!=="Approved"&&(!s||s.decision==="Rejected")?tr("Deadline passed · late submission allowed","Срок прошёл · можно сдать позже"):"",t.resource_notes],t.instructions);root.append(c);
  if(!s||s.decision==="Rejected"){const topic=field(c,tr("Topic","Тема"),"text",200),msg=field(c,tr("Answer or note","Ответ или комментарий")),f=field(c,"PDF · 20 MB","file");write(c,s?tr("Resubmit","Сдать повторно"):tr("Submit","Сдать"),"submit",()=>({id:t.id,topic:topic.value,message:msg.value}),f)}

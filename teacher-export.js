@@ -195,11 +195,14 @@ btn.onclick=async()=>{
  try{
   // Existing database RLS is owner-only. Empty/denied roster fails closed.
   const path="/rest/v1/",sq=encodeURIComponent(id),baseQ="?semester_no=eq.3&subject_id=eq."+sq;
-  const [roster,subjects]=await Promise.all([
+  const [allStudents,subjects,members,assignments]=await Promise.all([
    getAll(path+"students?select=id,name&order=name,id",check),
-   getAll(path+"subjects?select=id,name&id=eq."+sq+"&order=id",check)
+   getAll(path+"subjects?select=id,name&id=eq."+sq+"&order=id",check),
+   getAll(path+"cr_semester_students?select=student_id,is_active&semester_no=eq.3&order=student_id",check),
+   getAll(path+"cr_semester_subjects?select=subject_id&semester_no=eq.3&subject_id=eq."+sq+"&order=subject_id",check)
   ]);
-  if(!roster.length||subjects.length!==1)throw Error(L("Admin access required.","Требуется доступ администратора."));
+  const roster=allStudents.filter(s=>members.some(m=>m.student_id===s.id&&m.is_active));
+  if(!roster.length||subjects.length!==1||assignments.length!==1)throw Error(L("Admin access or subject assignment required.","Требуется доступ администратора и назначение предмета."));
   const [sessions,supplements,requirements]=await Promise.all([
    getAll(path+"sessions"+baseQ+"&select=id,class_date,session_number&order=class_date,session_number,id",check),
    getAll(path+"cr_presentation_supplements"+baseQ+"&select=student_id,presented_undated,approved_later&order=student_id",check),

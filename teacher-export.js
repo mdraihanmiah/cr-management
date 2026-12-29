@@ -52,3 +52,176 @@ if(typeof document!=='undefined')(()=>{
   document.body.append(root);document.body.classList.add('cr-teacher-print');try{window.print()}finally{clearPrint()}
  };
 })();
+
+/* Teacher Academic Report v3: one-page A4 landscape, saved subject records only. */
+(() => {
+"use strict";
+const W=841.89,H=595.28, M=17, R=W-M, full=R-M;
+const marks={Present:"P",Absent:"A",Late:"L",Excused:"E","Medical Leave":"M"};
+const num=n=>{if(!Number.isInteger(n)||n<0)throw Error("Invalid presentation count");return n;};
+function build({subject,roster,sessions,attendance,presentations,supplements,requirements,asOf}){
+ if(!subject?.id||!subject.name||!roster.length)throw Error("Admin access required");
+ const ids=new Set(sessions.map(s=>s.id)),studentIds=new Set(roster.map(s=>s.id));
+ if(ids.size!==sessions.length||studentIds.size!==roster.length||!roster.every(s=>s.id&&typeof s.name==="string"&&s.name.length))throw Error("Invalid roster or class records");
+ const indexed=new Map();
+ for(const a of attendance){
+  const k=a.session_id+"|"+a.student_id;
+  if(!ids.has(a.session_id)||!marks[a.status]||indexed.has(k))throw Error("Invalid or duplicate attendance record");
+  indexed.set(k,marks[a.status]);
+ }
+ if(new Set(presentations.map(p=>p.id)).size!==presentations.length||presentations.some(p=>!ids.has(p.session_id)))throw Error("Invalid presentation records");
+ if(requirements.length>1||new Set(supplements.map(s=>s.student_id)).size!==supplements.length)throw Error("Duplicate presentation totals");
+ const required=requirements.length?num(requirements[0].required_count):null;
+ const data=roster.map(s=>{
+  const status=sessions.map(d=>indexed.get(d.id+"|"+s.id)||"-");
+  const attended=status.filter(v=>v==="P"||v==="L").length,eligible=attended+status.filter(v=>v==="A").length;
+  const e=supplements.find(x=>x.student_id===s.id),dated=presentations.filter(p=>p.student_id===s.id).length,
+  undated=num(e?.presented_undated??0),approved=num(e?.approved_later??0);
+  return {name:s.name,status,attended,eligible,completed:dated+undated+approved,required};
+ });
+ return {subject:subject.name,asOf,sessions,data,required};
+}
+function create(report,language="en"){
+ const f=globalThis.crReportFont;if(!f)throw Error("Report font unavailable. Reload online.");
+ const E=new TextEncoder(),enc=s=>E.encode(s),hex=n=>n.toString(16).padStart(4,"0").toUpperCase();
+ function join(parts){const out=new Uint8Array(parts.reduce((n,a)=>n+a.length,0));let at=0;for(const a of parts){out.set(a,at);at+=a.length}return out}
+ const ru=language==="ru",T=(a,b)=>ru?b:a;
+ const glyph=c=>f.glyphs[c.codePointAt(0)]||f.glyphs[63],width=(s,size)=>Array.from(String(s)).reduce((n,c)=>n+glyph(c)[1],0)*size/1000;
+ const textHex=s=>Array.from(String(s)).map(c=>hex(glyph(c)[0])).join("");
+ // Never silently substitute missing characters in an original name.
+ for(const s of report.data)if(Array.from(s.name).some(c=>!f.glyphs[c.codePointAt(0)]))throw Error(T("A student name contains an unsupported character. No PDF created.","Имя содержит неподдерживаемый символ. PDF не создан."));
+ const navy="0.08 0.23 0.30",ink="0.09 0.19 0.24",muted="0.29 0.37 0.42",pale="0.93 0.96 0.97",line="0.83 0.88 0.90",white="1 1 1",teal="0.09 0.49 0.45";
+ const statusColors={P:["0.87 0.94 0.89","0.08 0.39 0.27"],A:["0.98 0.90 0.90","0.62 0.19 0.22"],L:["1 0.95 0.80","0.47 0.32 0.08"],E:["0.91 0.93 0.96",muted],M:["0.91 0.93 0.96",muted],"-":[white,muted]};
+ let lines=[];
+ function box(x,t,w,h,c){if(w>0&&h>0)lines.push("q "+c+" rg "+[x,H-t-h,w,h].map(v=>v.toFixed(2)).join(" ")+" re f Q")}
+ function label(v,x,t,size=11,col=ink,bold=false,max=full,align=0){
+  const s=String(v??"");size=Math.min(size,max*1000/(width(s,1000)||1));x-=align*width(s,size);
+  lines.push("q "+col+" rg "+col+" RG BT /F1 "+size.toFixed(3)+" Tf "+(bold?(size*.028).toFixed(3)+" w 2 Tr ":"0 Tr ")+"1 0 0 1 "+x.toFixed(2)+" "+(H-t).toFixed(2)+" Tm <"+textHex(s)+"> Tj ET Q");
+ }
+ const {data,sessions,required}=report;
+ const total=data.length,eligible=data.reduce((a,s)=>a+s.eligible,0),attended=data.reduce((a,s)=>a+s.attended,0),completed=data.reduce((a,s)=>a+s.completed,0);
+ const percent=(n,d)=>d?(n/d*100).toFixed(1).replace(/\.0$/,"")+"%":"-";
+ box(0,0,W,H,white);box(M,12,full,65,navy);
+ label(T("MOSCOW POLYTECHNIC UNIVERSITY","МОСКОВСКИЙ ПОЛИТЕХНИЧЕСКИЙ УНИВЕРСИТЕТ"),M+12,27,10,white,true,600);
+ label(T("Teacher Academic Report","Учебный отчёт для преподавателя"),M+12,48,20,white,true,580);
+ label(report.subject,M+12,66,12,white,true,580);
+ label(T("Group 251-623  |  Semester 3","Группа 251-623  |  Семестр 3"),R-12,31,11,white,false,210,1);
+ label(T("As of ","На дату ")+report.asOf,R-12,48,10,white,false,210,1);
+ const cards=[[T("STUDENTS","СТУДЕНТЫ"),total],[T("RECORDED ATTENDANCE","УЧТЁННАЯ ПОСЕЩАЕМОСТЬ"),percent(attended,eligible)],[T("PRESENTATIONS CREDITED","ЗАЧТЕНО ПРЕЗЕНТАЦИЙ"),completed+(required===null?"":" / "+required*total)]];
+ const cw=(full-16)/3;cards.forEach(([title,value],i)=>{const x=M+i*(cw+8);box(x,84,cw,47,pale);label(title,x+10,99,9.5,muted,true,cw-20);label(value,x+10,120,21,navy,true,cw-20)});
+ const noW=25,nameW=222,attW=112,presW=110, dateX=M+noW+nameW,dateArea=full-noW-nameW-attW-presW,attX=dateX+dateArea,preX=attX+attW;
+ const n=sessions.length, dw=dateArea/Math.max(1,n),top=142,headH=40,rowY=top+headH,rowH=Math.min(21,(535-rowY)/total),end=rowY+rowH*total;
+ box(M,top,full,headH,navy);
+ label(T("No.","№"),M+noW/2,165,10,white,true,noW-3,.5);
+ label(T("Student name","ФИО студента"),M+noW+5,165,12,white,true,nameW-10);
+ label(T("CLASS DATE / SESSION","ДАТА / ЗАНЯТИЕ"),dateX+dateArea/2,154,9,white,true,dateArea-4,.5);
+ if(!n)label(T("No saved classes","Нет записанных занятий"),dateX+dateArea/2,173,10,white,false,dateArea-4,.5);
+ sessions.forEach((s,j)=>{const x=dateX+(j+.5)*dw,ds=s.class_date.slice(8,10)+"."+s.class_date.slice(5,7);
+  label(ds,x,167,9,white,true,dw-2,.5);label("#"+s.session_number,x,177,7.5,white,false,dw-2,.5);
+ });
+ label(T("Attendance","Посещаемость"),attX+attW/2,160,11,white,true,attW-8,.5);
+ label(T("Attended / counted","Был / учтено"),attX+attW/2,174,9,white,false,attW-8,.5);
+ label(T("Presentation","Презентации"),preX+presW/2,160,11,white,true,presW-8,.5);
+ label(T("Credited / required","Зачтено / требуется"),preX+presW/2,174,9,white,false,presW-8,.5);
+ data.forEach((s,i)=>{
+  const t=rowY+i*rowH,mid=t+rowH/2,base=mid+4;
+  if(i%2===0)box(M,t,full,rowH,pale);
+  label(i+1,M+noW/2,base,10,muted,false,noW-4,.5);
+  label(s.name,M+noW+5,base,12,ink,false,nameW-10);
+  s.status.forEach((v,j)=>{const x=dateX+(j+.5)*dw,c=statusColors[v],bw=Math.min(17,dw-2),bh=Math.min(15,rowH-2);
+   if(bw>0)box(x-bw/2,mid-bh/2,bw,bh,c[0]);
+   label(v,x,mid+3.1,10,c[1],true,Math.max(1,dw-2),.5);
+  });
+  const val=percent(s.attended,s.eligible);
+  label(val,attX+8,mid+3.7,12,ink,true,49);
+  label(s.attended+" / "+s.eligible,attX+attW-6,mid+3.7,10,muted,false,48,1);
+  box(attX+8,t+rowH-3,attW-16,2,line);if(s.eligible)box(attX+8,t+rowH-3,(attW-16)*s.attended/s.eligible,2,teal);
+  label(s.completed+" / "+(s.required===null?"-":s.required),preX+presW/2,base,12,ink,true,presW-12,.5);
+ });
+ for(const x of [dateX,attX,preX])box(x,rowY,.65,end-rowY,line);
+ box(M,end,full,.7,line);
+ const legendY=Math.max(551,end+13);
+ const legend=[["P",T("Present","Присутствие")],["A",T("Absent","Отсутствие")],["L",T("Late","Опоздание")],["E",T("Excused","Уваж. причина")],["M",T("Medical","Больничный")],["-",T("Not recorded","Нет отметки")]];
+ let lx=M;
+ legend.forEach(([v,s])=>{const c=statusColors[v];box(lx,legendY-9,15,12,c[0]);label(v,lx+7.5,legendY,9,c[1],true,13,.5);label(s,lx+19,legendY,9,muted,false,100);lx+=19+width(s,9)+13});
+ label(T("P + L count as attended; E, M and unmarked records are excluded. Presentation: dated + undated + approved late; '-' = requirement not set.","P + L: посещение; E, M и нет отметки не учитываются. Презентации: с датой + без даты + одобренные поздние; '-' = норма не задана."),M,567,8.5,muted,false,full);
+ label(T("Prepared by Class Representative  |  Saved records only; not an official grade.","Подготовлено старостой  |  Учтённые записи; не официальная оценка."),M,582,9,muted,false,full-85);
+ label("1 / 1",R,582,9,muted,true,60,1);
+ const pages=[lines.join("\n")];
+ const objs=[null],reserve=()=>{objs.push(null);return objs.length-1},set=(id,s)=>{objs[id]=typeof s==="string"?enc(s):s},ref=id=>id+" 0 R",stream=(bytes,extra="")=>join([enc("<< /Length "+bytes.length+" "+extra+" >>\nstream\n"),bytes,enc("\nendstream")]);
+ const cat=reserve(),tree=reserve(),font=reserve(),cid=reserve(),desc=reserve(),fontFile=reserve(),unicode=reserve(),name="/"+f.meta.name;
+ const glyphmap=new Map();for(const [ch,[id,w]] of Object.entries(f.glyphs))if(!glyphmap.has(id))glyphmap.set(id,[Number(ch),w]);
+ const sorted=[...glyphmap.entries()].sort((a,b)=>a[0]-b[0]);let cmap="/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /CRUnicode def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n";
+ for(let i=0;i<sorted.length;i+=90){const group=sorted.slice(i,i+90);cmap+=group.length+" beginbfchar\n"+group.map(([id,[ch]])=>"<"+hex(id)+"> <"+hex(ch)+">").join("\n")+"\nendbfchar\n"}cmap+="endcmap\nCMapName currentdict /CMap defineresource pop\nend end";
+ const bytes=Uint8Array.from(atob(f.font),x=>x.charCodeAt(0));set(fontFile,stream(bytes,"/Length1 "+bytes.length));set(unicode,stream(enc(cmap)));
+ set(desc,"<< /Type /FontDescriptor /FontName "+name+" /Flags 32 /FontBBox ["+f.meta.bbox.join(" ")+"] /ItalicAngle 0 /Ascent "+f.meta.ascent+" /Descent "+f.meta.descent+" /CapHeight 700 /StemV 80 /FontFile2 "+ref(fontFile)+" >>");
+ set(cid,"<< /Type /Font /Subtype /CIDFontType2 /BaseFont "+name+" /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor "+ref(desc)+" /CIDToGIDMap /Identity /DW 500 /W ["+sorted.map(([id,[,w]])=>id+" ["+w+"]").join(" ")+"] >>");
+ set(font,"<< /Type /Font /Subtype /Type0 /BaseFont "+name+" /Encoding /Identity-H /DescendantFonts ["+ref(cid)+"] /ToUnicode "+ref(unicode)+" >>");
+ const pageIds=[];for(let i=0;i<pages.length;i++){const id=reserve(),content=reserve();pageIds.push(id);set(content,stream(enc(pages[i])));set(id,"<< /Type /Page /Parent "+ref(tree)+" /MediaBox [0 0 "+W+" "+H+"] /Resources << /Font << /F1 "+ref(font)+" >> >> /Contents "+ref(content)+" >>");}
+ set(tree,"<< /Type /Pages /Count "+pageIds.length+" /Kids ["+pageIds.map(ref).join(" ")+"] >>");set(cat,"<< /Type /Catalog /Pages "+ref(tree)+" >>");const parts=[enc("%PDF-1.7\n%CRPDF\n")],offsets=[0];let pos=parts[0].length;
+ for(let i=1;i<objs.length;i++){offsets.push(pos);const a=join([enc(i+" 0 obj\n"),objs[i],enc("\nendobj\n")]);parts.push(a);pos+=a.length}
+ parts.push(enc("xref\n0 "+objs.length+"\n0000000000 65535 f \n"+offsets.slice(1).map(x=>String(x).padStart(10,"0")+" 00000 n \n").join("")+"trailer\n<< /Size "+objs.length+" /Root "+ref(cat)+" >>\nstartxref\n"+pos+"\n%%EOF\n"));return join(parts);
+}
+globalThis.crTeacherReportV3={build,create};
+if(typeof document==="undefined")return;
+const subjectSelect=$("reportSubject"),workspace=$("workspace");
+if(!subjectSelect||!workspace||!$("analytics"))return;
+const btn=document.createElement("button"),status=document.createElement("p");
+btn.id="teacherPdfV3";btn.type="button";btn.className="primary";btn.style.marginTop="12px";
+status.className="muted";status.setAttribute("role","status");status.style.margin="7px 0";
+subjectSelect.after(btn,status);
+const ru=()=>crLocale()==="ru-RU",L=(a,b)=>ru()?b:a;
+function title(){btn.textContent=L("Download Teacher Report (PDF)","Скачать отчёт для преподавателя (PDF)");}
+title();document.addEventListener("cr-language-change",title);
+let busyDownload=false;
+$("logout").addEventListener("click",()=>{status.textContent="";},true);
+async function getAll(path,check){
+ const all=[];for(let offset=0;offset<=50000;offset+=500){
+  check();
+  const part=await request(path+"&limit=500&offset="+offset,{cache:"no-store"});
+  check();
+  if(!Array.isArray(part))throw Error("Invalid report response");
+  all.push(...part);if(part.length<500)return all;
+ }
+ throw Error("Report too large");
+}
+btn.onclick=async()=>{
+ if(busyDownload)return;
+ const auth=token,id=subjectSelect.value;
+ const live=()=>auth&&token===auth&&!workspace.hidden&&subjectSelect.value===id;
+ const check=()=>{if(!live())throw Error(L("Report cancelled or admin sign-in required.","Отчёт отменён или требуется вход администратора."));};
+ if(!live()||!id){status.textContent=L("Sign in online and choose a subject.","Войдите онлайн и выберите предмет.");return;}
+ busyDownload=true;btn.disabled=true;status.textContent=L("Preparing saved subject records…","Подготовка сохранённых записей…");
+ try{
+  // Existing database RLS is owner-only. Empty/denied roster fails closed.
+  const path="/rest/v1/",sq=encodeURIComponent(id),baseQ="?semester_no=eq.3&subject_id=eq."+sq;
+  const [roster,subjects]=await Promise.all([
+   getAll(path+"students?select=id,name&order=name,id",check),
+   getAll(path+"subjects?select=id,name&id=eq."+sq+"&order=id",check)
+  ]);
+  if(!roster.length||subjects.length!==1)throw Error(L("Admin access required.","Требуется доступ администратора."));
+  const [sessions,supplements,requirements]=await Promise.all([
+   getAll(path+"sessions"+baseQ+"&select=id,class_date,session_number&order=class_date,session_number,id",check),
+   getAll(path+"cr_presentation_supplements"+baseQ+"&select=student_id,presented_undated,approved_later&order=student_id",check),
+   getAll(path+"cr_presentation_requirements"+baseQ+"&select=required_count&order=subject_id",check)
+  ]);
+  const attendance=[],presentations=[];
+  for(let i=0;i<sessions.length;i+=40){
+   const ids=sessions.slice(i,i+40).map(s=>s.id).join(",");
+   const [a,p]=await Promise.all([
+    getAll(path+"attendance?select=session_id,student_id,status&session_id=in.("+ids+")&order=id",check),
+    getAll(path+"presentations?select=id,session_id,student_id&session_id=in.("+ids+")&order=id",check)
+   ]);
+   attendance.push(...a);presentations.push(...p);
+  }
+  check();
+  const report=build({subject:subjects[0],roster,sessions,attendance,presentations,supplements,requirements,asOf:moscowDay()});
+  const bytes=create(report,ru()?"ru":"en");check();
+  const filename="CR-251-623-Teacher-"+report.subject.replace(/[\\/:*?"<>|]+/g,"-")+".pdf";
+  const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"})),a=document.createElement("a");
+  a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  status.textContent=L("PDF prepared: ","PDF подготовлен: ")+filename;
+ }catch(e){if(live())status.textContent=L("PDF not created: ","PDF не создан: ")+e.message;}
+ finally{busyDownload=false;btn.disabled=false;}
+};
+})();

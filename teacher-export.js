@@ -166,15 +166,18 @@ globalThis.crTeacherReportV3={build,create};
 if(typeof document==="undefined")return;
 const subjectSelect=$("reportSubject"),workspace=$("workspace");
 if(!subjectSelect||!workspace||!$("analytics"))return;
-const btn=document.createElement("button"),status=document.createElement("p");
+const btn=document.createElement("button"),sendBtn=document.createElement("button"),status=document.createElement("p");
 btn.id="teacherPdfV3";btn.type="button";btn.className="primary";btn.style.marginTop="12px";
+sendBtn.id="teacherPdfChat";sendBtn.type="button";sendBtn.style.marginTop="8px";sendBtn.style.width="100%";
 status.className="muted";status.setAttribute("role","status");status.style.margin="7px 0";
-subjectSelect.after(btn,status);
+subjectSelect.after(btn,sendBtn,status);
 const ru=()=>crLocale()==="ru-RU",L=(a,b)=>ru()?b:a;
-function title(){btn.textContent=L("Download Teacher Report (PDF)","Скачать отчёт для преподавателя (PDF)");}
+function title(){btn.textContent=L("Download Teacher Report (PDF)","Скачать отчёт для преподавателя (PDF)");sendBtn.textContent=L("Send PDF to my Telegram chat","Отправить PDF в мой Telegram");}
 title();document.addEventListener("cr-language-change",title);
-let busyDownload=false;
-$("logout").addEventListener("click",()=>{status.textContent="";},true);
+let busyDownload=false,generation=0;
+const resetStatus=()=>{generation++;status.textContent="";};
+$("logout").addEventListener("click",resetStatus,true);
+subjectSelect.addEventListener("change",resetStatus);
 async function getAll(path,check){
  const all=[];for(let offset=0;offset<=50000;offset+=500){
   check();
@@ -185,13 +188,13 @@ async function getAll(path,check){
  }
  throw Error("Report too large");
 }
-btn.onclick=async()=>{
+async function deliver(mode){
  if(busyDownload)return;
- const auth=token,id=subjectSelect.value;
- const live=()=>auth&&token===auth&&!workspace.hidden&&subjectSelect.value===id;
+ const seq=++generation,auth=token,id=subjectSelect.value;
+ const live=()=>generation===seq&&auth&&token===auth&&!workspace.hidden&&subjectSelect.value===id;
  const check=()=>{if(!live())throw Error(L("Report cancelled or admin sign-in required.","Отчёт отменён или требуется вход администратора."));};
  if(!live()||!id){status.textContent=L("Sign in online and choose a subject.","Войдите онлайн и выберите предмет.");return;}
- busyDownload=true;btn.disabled=true;status.textContent=L("Preparing saved subject records…","Подготовка сохранённых записей…");
+ busyDownload=true;btn.disabled=sendBtn.disabled=true;status.textContent=L("Preparing saved subject records…","Подготовка сохранённых записей…");
  try{
   // Existing database RLS is owner-only. Empty/denied roster fails closed.
   const path="/rest/v1/",sq=encodeURIComponent(id),baseQ="?semester_no=eq.3&subject_id=eq."+sq;
@@ -220,11 +223,41 @@ btn.onclick=async()=>{
   check();
   const report=build({subject:subjects[0],roster,sessions,attendance,presentations,supplements,requirements,asOf:moscowDay()});
   const bytes=create(report,ru()?"ru":"en");check();
-  const filename="CR-251-623-Teacher-"+report.subject.replace(/[\\/:*?"<>|]+/g,"-")+".pdf";
-  const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"})),a=document.createElement("a");
-  a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-  status.textContent=L("PDF prepared: ","PDF подготовлен: ")+filename;
- }catch(e){if(live())status.textContent=L("PDF not created: ","PDF не создан: ")+e.message;}
- finally{busyDownload=false;btn.disabled=false;}
-};
+  // A native Telegram file request needs HTTPS, not a Blob URL.
+  const slug=report.subject.replace(/[^A-Za-z0-9 _.-]+/g,"-").replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g,"").slice(0,145)||id;
+  const filename="CR-251-623-Teacher-"+slug+".pdf";
+  const api=window.Telegram?.WebApp;
+  const telegram=!!api?.initData||new URLSearchParams(location.search).get("auth")==="telegram"||new URLSearchParams(location.hash.slice(1)).has("tgWebAppVersion");
+  const native=telegram&&typeof api?.downloadFile==="function"&&api.isVersionAtLeast?.("8.0");
+  if(mode==="chat"||native){
+   status.textContent=mode==="chat"?L("Sending PDF to your private Telegram chat…","Отправка PDF в личный чат…"):L("Preparing secure download…","Подготовка защищённой загрузки…");
+   const endpoint=new URL(base+"/functions/v1/cr-admin-pdf-send");
+   endpoint.searchParams.set("filename",filename);
+   if(mode!=="chat")endpoint.searchParams.set("mode","download");
+   const response=await fetch(endpoint.href,{method:"POST",headers:{apikey:key,Authorization:"Bearer "+auth,"Content-Type":"application/pdf"},body:bytes,cache:"no-store",signal:AbortSignal.timeout(25000)});
+   const result=await response.json();check();
+   if(!response.ok)throw Error(L("PDF delivery failed. Please try again.","Не удалось передать PDF. Повторите попытку."));
+   if(mode==="chat"){
+    if(result.sent!==true)throw Error(L("Telegram delivery was not confirmed.","Telegram не подтвердил отправку."));
+    status.textContent=L("Sent as a PDF document to your private bot chat. Open Telegram to forward it or Save to Files.","PDF отправлен в личный чат с ботом. Откройте Telegram для пересылки или сохранения.");
+   }else{
+    const url=new URL(result.url);
+    if(url.origin!==new URL(base).origin||url.pathname!=="/functions/v1/cr-admin-pdf-send"||!/^[a-f0-9]{64}$/.test(url.searchParams.get("download")||"")||url.searchParams.get("filename")!==filename)throw Error(L("Invalid download link.","Недействительная ссылка."));
+    status.textContent=L("Confirm the Telegram download prompt. You can also send the PDF to your chat.","Подтвердите загрузку в Telegram или отправьте PDF в свой чат.");
+    let answered=false;
+    const timer=setTimeout(()=>{if(!answered&&live())status.textContent=L("No download confirmation. Use Send PDF to my Telegram chat.","Нет подтверждения загрузки. Отправьте PDF в личный чат.");},35000);
+    try{api.downloadFile({url:url.href,file_name:filename},accepted=>{answered=true;clearTimeout(timer);if(live())status.textContent=accepted?L("Telegram accepted the download. Check Files or Telegram downloads.","Telegram подтвердил загрузку. Проверьте файлы или загрузки."):L("Download was not accepted. Use Send PDF to my Telegram chat.","Загрузка не подтверждена. Отправьте PDF в свой чат.");});}
+    catch(e){clearTimeout(timer);throw e;}
+   }
+  }else if(telegram){
+   status.textContent=L("This Telegram version cannot download directly. Tap Send PDF to my Telegram chat below to receive the actual file.","Эта версия Telegram не поддерживает прямую загрузку. Отправьте PDF в личный чат кнопкой ниже.");
+  }else{
+   const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"})),a=document.createElement("a");
+   a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+   status.textContent=L("Download requested. If your browser opens a preview, use Send PDF to my Telegram chat.","Загрузка запрошена. Если открылся просмотр, отправьте PDF в личный чат.");
+  }
+ }catch(e){if(live())status.textContent=L("PDF delivery failed: ","Не удалось передать PDF: ")+e.message+ (mode==="chat"?"":L(" Try Send PDF to my Telegram chat."," Отправьте PDF в личный чат."));}
+ finally{busyDownload=false;btn.disabled=sendBtn.disabled=false;}
+}
+btn.onclick=()=>deliver("download");sendBtn.onclick=()=>deliver("chat");
 })();
